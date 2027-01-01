@@ -23,13 +23,13 @@ ditto DuoUpdaterCore "$stage/DuoUpdaterCore"
 cp "$testdir/ProviderProbe.swift" "$stage/DuoUpdaterCore/Sources/DuoUpdaterCore/"
 mkdir "$stage/Fixtures"
 for kind in old new native partial nsh nsgo fyne gio moduleOnly cross both mygoLoop collision rust painter gpuiOnly custom wry \
-    fyneOnly gioOnly unrelated noLoop owned dual v1 v3 v3Both noKit tauriOnly backendOnly nshWeb nshLocal wgpu unsupported; do
+    fyneOnly gioOnly nsgoEntry fyneEntry gioEntry corePair plainPair noLoop owned dual v1 v3 v3Both noKit tauriOnly backendOnly nshWeb nshLocal wgpu unsupported; do
     case "$kind" in
         old|new|native|partial|nsh) fixture=Fixture.c ;;
         *) fixture=RuntimeFixture.c ;;
     esac
     extra=()
-    case "$kind" in custom|wry|tauriOnly|backendOnly) extra=(-Wl,-needed_framework,WebKit) ;; esac
+    case "$kind" in custom|corePair|plainPair|wry|tauriOnly|backendOnly) extra=(-Wl,-needed_framework,WebKit) ;; esac
     clang -O2 -arch arm64 -mmacosx-version-min=15.0 -D"FIXTURE_$kind" \
         -Wl,-needed_framework,AppKit ${extra[@]+"${extra[@]}"} "$testdir/$fixture" -o "$stage/blood"
     /usr/bin/tar -czf "$stage/Fixtures/$kind.tgz" -C "$stage" blood

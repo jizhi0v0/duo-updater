@@ -134,7 +134,7 @@ enum BloodRuntimeProbe {
         for other in [cross, both, helper] {
             precondition(other.myGoUpdate == nil && MyGoUpdateConfig.read(bundleAt: other.path) == nil)
         }
-        for kind in ["fyneOnly", "gioOnly", "unrelated", "noLoop", "dual", "v3Both"] {
+        for kind in ["fyneOnly", "gioOnly", "nsgoEntry", "fyneEntry", "gioEntry", "noLoop", "dual", "v3Both"] {
             let app = try sample(kind)
             precondition(app.runtime == .native && app.myGoUpdate == nil, kind)
             precondition(MyGoUpdateConfig.read(bundleAt: app.path) == nil, kind)
@@ -163,7 +163,9 @@ enum BloodRuntimeProbe {
             precondition(localized != key && localized.contains("GPUI") && localized.contains("Zed"), language)
             precondition(!localized.replacingOccurrences(of: "GPUI", with: "").contains("GPU"), language)
         }
-        for kind in ["noKit", "tauriOnly", "backendOnly"] {
+        let corePair = try sample("corePair")
+        precondition(corePair.runtime == .tauri)
+        for kind in ["noKit", "tauriOnly", "backendOnly", "plainPair"] {
             let incomplete = try sample(kind)
             precondition(incomplete.runtime == .native, kind)
         }

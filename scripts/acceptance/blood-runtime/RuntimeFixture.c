@@ -26,9 +26,15 @@
 #elif defined(FIXTURE_v1)
 #define MODULES MYGO "dep\tgithub.com/wailsapp/wails\tv1.16.9\n"
 #define ENTRY "github.com/wailsapp/wails.(*App).Run"
-#elif defined(FIXTURE_unrelated)
+#elif defined(FIXTURE_nsgoEntry) || defined(FIXTURE_fyneEntry) || defined(FIXTURE_gioEntry)
 #define MODULES "dep\texample.org/helper\tv1.0.1\n"
-#define ENTRY "github.com/nsgo-dev/nsgo/internal/platform/macos.Run\0fyne.io/fyne/v2/app.(*fyneApp).Run\0gioui.org/app.Main"
+#if defined(FIXTURE_nsgoEntry)
+#define ENTRY "github.com/nsgo-dev/nsgo/internal/platform/macos.Run"
+#elif defined(FIXTURE_fyneEntry)
+#define ENTRY "fyne.io/fyne/v2/app.(*fyneApp).Run"
+#else
+#define ENTRY "gioui.org/app.Main"
+#endif
 #elif defined(FIXTURE_fyneOnly)
 #define MODULES "dep\tfyne.io/fyne/v2\tv2.8.5\n"
 #define ENTRY "fyne.io/fyne/v2/app.(*fyneApp).Run.func1"
@@ -88,15 +94,17 @@ int main(void) {
     puts("/build/gpui-migration/Window.m");
     puts("https://example.org/egui-guide");
     puts("/images/gpui-logo.png");
+    puts("//docs.example.org/gpui-0.3.0/src/app.rs");
+    puts("//docs.example.org/egui-0.33.3/src/context.rs");
     puts("https://example.org/gpui-0.3.0/src/app.rs");
     puts("https://example.org/egui-0.33.3/src/context.rs");
-#if defined(FIXTURE_custom) || defined(FIXTURE_noKit) || defined(FIXTURE_tauriOnly)
+#if defined(FIXTURE_custom) || defined(FIXTURE_noKit) || defined(FIXTURE_tauriOnly) || defined(FIXTURE_corePair) || defined(FIXTURE_plainPair)
     puts("registry/tauri-2.13.1/src/webview/plugin.rs");
 #endif
-#if defined(FIXTURE_custom) || defined(FIXTURE_noKit) || defined(FIXTURE_backendOnly)
+#if defined(FIXTURE_custom) || defined(FIXTURE_noKit) || defined(FIXTURE_backendOnly) || defined(FIXTURE_corePair)
     puts("registry/tauri-runtime-wry-2.14.0/src/lib.rs");
 #endif
-#if defined(FIXTURE_wry) || defined(FIXTURE_custom)
+#if defined(FIXTURE_wry) || defined(FIXTURE_custom) || defined(FIXTURE_plainPair)
     puts("registry/wry-0.55.1/src/wkwebview/mod.rs");
 #elif defined(FIXTURE_nshWeb) || defined(FIXTURE_nshLocal)
     puts("crates/nsh-core/src/core/mod.rs");

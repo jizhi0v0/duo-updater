@@ -969,7 +969,7 @@ public enum AppRuntimeDetector {
             let begin = raw[lower..<start].lastIndex(of: 0).map { $0 + 1 } ?? lower
             // A carried chunk may start halfway through a URL.
             guard (begin > 0 || carried == 0), end - begin < limit,
-                  !String(decoding: raw[begin..<start], as: UTF8.self).contains("://") else { continue }
+                  !raw[begin..<end].contains([UInt8(ascii: "/"), UInt8(ascii: "/")]) else { continue }
             return true
         }
         return false

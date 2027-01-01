@@ -298,7 +298,7 @@ private func cstrings(_ paths: String...) -> AppRuntimeDetector.CStringReader {
         "/Users/ci/.cargo/git/checkouts/zed-0123456789abcdef/f5ee27f/crates/gpui/src/window.rs",
         "/Users/ci/.cargo/registry/src/index.crates.io-0123456789abcdef/gpui-pre-0.3.6/src/app.rs",
     ] {
-        #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings("/" + path)) == .gpui, "\(path)")
+        #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings(path)) == .gpui, "\(path)")
     }
 }
 
@@ -332,6 +332,7 @@ private func cstrings(_ paths: String...) -> AppRuntimeDetector.CStringReader {
     let builder = try BundleBuilder(); defer { builder.cleanUp() }
     let bundle = try builder.app("Shell")
     for path in [
+        "//docs.example.org/gpui-0.3.0/src/app.rs", "//docs.example.org/egui/src/context.rs",
         "/images/gpui-logo.png", "https://example.org/egui-guide",
         "https://example.org/gpui-0.3.0/src/app.rs", "/build/gpui-demo/src/main.rs",
         "/repo/egui-wgpu-0.33.3/src/lib.rs", "/gpui-0.3.0/src/", "/gpui/src/icon.png",

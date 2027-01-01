@@ -999,6 +999,8 @@ class Commands(unittest.TestCase):
     def test_sync_requires_advanced_base_and_identical_raw_changes(self):
         old = dict(self.scope, head="a"*40, base="d"*40, round=5, attempt=9, approved=True, gaps=[])
         tree = Mock()
+        with self.assertRaisesRegex(ValueError, "prior independent"):
+            local.sync_source(dict(old, target="other"), 6, dict(self.scope, target="other"), tree, [])
         tree.git.side_effect = lambda op, before, after: before
         tree.raw.side_effect = [b"old blob", b"changed blob"]
         with self.assertRaisesRegex(ValueError, "changes differ"):

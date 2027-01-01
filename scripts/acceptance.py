@@ -722,7 +722,7 @@ def attempt(pr, plan, stage, prior, perform, *, before_publish=None, source_body
         data = json.loads(gate.gh(f"repos/{REPO}/pulls/{pr}"))
         if data["state"] != "open" or any(plan[k] != v for k, v in gate.revision(data).items()):
             raise ValueError("The PR comparison changed")
-        if before_publish:
+        if before_publish and stage != "review":
             if not active():
                 raise ValueError("The active attempt changed")
             before_publish()
@@ -731,12 +731,15 @@ def attempt(pr, plan, stage, prior, perform, *, before_publish=None, source_body
             if (final["state"] != "open" or final["body"] != source_body
                     or any(plan[k] != v for k, v in gate.revision(final).items())):
                 raise ValueError("The PR or source receipt changed")
+        if not active():
+            raise ValueError("The active attempt changed")
+        # Read the source approval last, after the destination network round trip.
+        if before_publish and stage == "review":
+            before_publish()
     except BaseException:
         if active():
             publish(pr, head, stage, "failure", "Incomplete " + stage)
         raise
-    if not active():
-        raise ValueError("The active attempt changed")
     # The last remote read can overlap a pause and a new claim. Serialize
     # the final local check and success write with queue transitions.
     with publication_lock(turn):
@@ -877,7 +880,7 @@ def sync_source(last, current, plan, head, changed):
     """Reconstruct the previously approved plan, never transfer its approval."""
     if (not last or last.get("approved") is not True or last.get("gaps") != []
             or last.get("pending") or not last.get("attempt") or last.get("owner_sync")
-            or current not in (4, 5, 6) or current != last["round"] + 1
+            or plan["target"] != "main" or current not in (4, 5, 6) or current != last["round"] + 1
             or any(last.get(k) != plan[k] for k in ("target", "intent"))
             or last["base"] == plan["base"] or last["head"] == plan["head"]):
         raise ValueError("Require a prior independent approval and a new synchronized comparison")

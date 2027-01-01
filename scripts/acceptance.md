@@ -342,7 +342,7 @@ the new confirmation. Never delegate either confirmation.
 After a completed owner scope decision, the pilot accepts a matching
 `log --pr "$PR" code --round 4` or `--round 5` with the actual result and
 note for that comparison. This records independent code review only.
-After an independent approval in rounds 3–5, if the target advances and
+After an independent approval in rounds 3–5, if the target is `main` and it advances and
 the complete PR diff stays identical, the owner may request one fresh
 assessment with `--owner-sync --reason "$SCOPE" --packet "$work/sync"`
 on both plan and review. Keep the original history, target, title and intent.

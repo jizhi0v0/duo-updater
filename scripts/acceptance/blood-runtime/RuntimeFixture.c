@@ -121,7 +121,7 @@ int main(void) {
     puts("registry/egui-wgpu-0.33.3/src/renderer.rs");
 #endif
 #elif defined(FIXTURE_rust)
-    puts("registry/gpui-0.3.0/src/window.rs");
+    puts("/build/project//crates/gpui/src/window.rs");
     puts("registry/wry-0.55.1/src/wkwebview/mod.rs");
 #elif defined(FIXTURE_painter)
     puts("registry/egui-0.33.3/src/context.rs");

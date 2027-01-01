@@ -293,6 +293,7 @@ private func cstrings(_ paths: String...) -> AppRuntimeDetector.CStringReader {
     let bundle = try builder.app("Editor")
     for path in [
         "crates/gpui/src/app.rs",
+        "/build/project//crates/gpui/src/window.rs",
         "registry/gpui-0.3.0/src/app/async_context.rs",
         "registry/gpui-fast-0.1.9/src/scene.rs",
         "/Users/ci/.cargo/git/checkouts/zed-0123456789abcdef/f5ee27f/crates/gpui/src/window.rs",

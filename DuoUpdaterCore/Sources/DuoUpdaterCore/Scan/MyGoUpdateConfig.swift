@@ -75,11 +75,18 @@ public struct MyGoUpdateConfig: Sendable, Hashable {
     /// section; nil when the section cannot be read or holds no single feed and
     /// key.
     public static func read(binaryAt url: URL, rodata: MachOImports.FileRange) -> MyGoUpdateConfig? {
+        guard rodata.size > 0, rodata.size <= maxSectionBytes,
+              let file = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? file.close() }
+        return read(from: file, rodata: rodata)
+    }
+
+    fileprivate static func read(from file: FileHandle, rodata: MachOImports.FileRange) -> MyGoUpdateConfig? {
         guard rodata.size > 0, rodata.size <= maxSectionBytes else { return nil }
         var candidates = Candidates()
         // Each NUL belongs to one chunk. Carry enough to check the whole
         // preceding URL or the key and the byte before it.
-        let complete = ExecutableBytes.readSection(rodata, of: url, overlap: feedLimit) { bytes, carried in
+        let complete = ExecutableBytes.readSection(rodata, from: file, overlap: feedLimit) { bytes, carried in
             candidates.read(bytes, startingAt: carried)
         }
         return complete ? candidates.config : nil
@@ -92,12 +99,9 @@ public struct MyGoUpdateConfig: Sendable, Hashable {
         let plist = NSDictionary(contentsOf: bundleURL.appendingPathComponent("Contents/Info.plist"))
         guard let name = plist?["CFBundleExecutable"] as? String else { return nil }
         let executable = bundleURL.appendingPathComponent("Contents/MacOS/\(name)")
-        guard let commands = MachOImports.loadCommands(at: executable),
-              let info = commands.goBuildInfo.flatMap({ GoBuildInfo.read(at: executable, section: $0) }),
-              AppRuntimeDetector.goRuntime(info, executable: executable) == .mygo,
-              let rodata = commands.section("__TEXT", "__rodata")
-        else { return nil }
-        return read(binaryAt: executable, rodata: rodata.range)
+        guard let image = RuntimeImage(executable), let info = image.goBuildInfo,
+              AppRuntimeDetector.goRuntime(info, image: image) == .mygo else { return nil }
+        return image.myGoUpdate
     }
 
     /// The section's bytes → config. Split out so the rules can be tested
@@ -173,5 +177,16 @@ public struct MyGoUpdateConfig: Sendable, Hashable {
         default:
             return false
         }
+    }
+}
+
+extension RuntimeImage {
+    /// Only after resolving MyGo on this image. Discard the feed and key if
+    /// the installed executable changed during the scan.
+    var myGoUpdate: MyGoUpdateConfig? {
+        guard let rodata = commands?.section("__TEXT", "__rodata"),
+              let config = MyGoUpdateConfig.read(from: file, rodata: rodata.range),
+              isCurrent else { return nil }
+        return config
     }
 }

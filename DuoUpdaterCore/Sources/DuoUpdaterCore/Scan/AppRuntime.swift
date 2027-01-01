@@ -225,9 +225,15 @@ public enum AppRuntimeDetector {
         }
 
         static func read(at url: URL, section: MachOImports.FileRange) -> Set<BinaryMarker>? {
+            guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
+            defer { try? file.close() }
+            return read(from: file, section: section)
+        }
+
+        static func read(from file: FileHandle, section: MachOImports.FileRange) -> Set<BinaryMarker>? {
             guard section.offset > 0, section.size <= cstringLimit else { return nil }
             var matches: Set<BinaryMarker> = []
-            let complete = ExecutableBytes.readSection(section, of: url, overlap: overlap) { bytes, carried in
+            let complete = ExecutableBytes.readSection(section, from: file, overlap: overlap) { bytes, carried in
                 matches.formUnion(found(in: bytes, carried: carried))
             }
             return complete ? matches : nil
@@ -326,10 +332,10 @@ public enum AppRuntimeDetector {
         bundleAt bundleURL: URL,
         isiOSAppOnMac: Bool,
         infoPlist: [String: Any],
-        linkedLibraries: LibraryReader = { MachOImports.linkedLibraries(at: $0) },
-        carriesTauriCrate: TauriProof = RuntimeVersion.carriesTauriCrate(bundleAt:),
-        goBuildInfo: GoBuildInfoReader = { GoBuildInfo.read(at: $0) },
-        cstrings: CStringReader = { AppRuntimeDetector.cstrings(at: $0) },
+        linkedLibraries: LibraryReader? = nil,
+        carriesTauriCrate: TauriProof? = nil,
+        goBuildInfo: GoBuildInfoReader? = nil,
+        cstrings: CStringReader? = nil,
         constants: ConstantReader? = nil
     ) -> AppRuntime? {
         read(bundleAt: bundleURL, isiOSAppOnMac: isiOSAppOnMac,
@@ -351,25 +357,31 @@ public enum AppRuntimeDetector {
         bundleAt bundleURL: URL,
         isiOSAppOnMac: Bool,
         infoPlist: [String: Any],
-        linkedLibraries: LibraryReader = { MachOImports.linkedLibraries(at: $0) },
-        carriesTauriCrate: TauriProof = RuntimeVersion.carriesTauriCrate(bundleAt:),
-        goBuildInfo: GoBuildInfoReader = { GoBuildInfo.read(at: $0) },
-        cstrings: CStringReader = { AppRuntimeDetector.cstrings(at: $0) },
+        linkedLibraries: LibraryReader? = nil,
+        carriesTauriCrate: TauriProof? = nil,
+        goBuildInfo: GoBuildInfoReader? = nil,
+        cstrings: CStringReader? = nil,
         constants: ConstantReader? = nil,
         followingNestedBundle: Bool = true
     ) -> Reading {
-        read(bundleAt: bundleURL, isiOSAppOnMac: isiOSAppOnMac, infoPlist: infoPlist,
-             linkedLibraries: linkedLibraries, carriesTauriCrate: carriesTauriCrate,
-             goBuildInfo: goBuildInfo, markers: { cstrings($0)?.withUnsafeBytes(BinaryMarker.found) },
-             constants: constants, followingNestedBundle: followingNestedBundle)
+        let images = Images()
+        let result = read(bundleAt: bundleURL, isiOSAppOnMac: isiOSAppOnMac, infoPlist: infoPlist,
+                          images: images, linkedLibraries: linkedLibraries ?? images.linkedLibraries,
+                          carriesTauriCrate: carriesTauriCrate, goBuildInfo: goBuildInfo ?? images.goBuildInfo,
+                          markers: { url in
+                              if let cstrings { return cstrings(url)?.withUnsafeBytes(BinaryMarker.found) }
+                              return images.markers(at: url)
+                          }, constants: constants, followingNestedBundle: followingNestedBundle)
+        return images.validated(result)
     }
 
     static func read(
         bundleAt bundleURL: URL,
         isiOSAppOnMac: Bool,
         infoPlist: [String: Any],
+        images: Images,
         linkedLibraries: LibraryReader,
-        carriesTauriCrate: TauriProof = RuntimeVersion.carriesTauriCrate(bundleAt:),
+        carriesTauriCrate: TauriProof? = nil,
         goBuildInfo: GoBuildInfoReader,
         markers: (URL) -> Set<BinaryMarker>?,
         constants: ConstantReader? = nil,
@@ -406,6 +418,7 @@ public enum AppRuntimeDetector {
         // own — an Electron app's shell links AppKit like any other — because the
         // read costs about 0.2ms and asking twice would cost more.
         let executable = executableURL(bundleAt: bundleURL, infoPlist: infoPlist, fm: fm)
+        let image = executable.flatMap(images.image)
         let libraries = executable.flatMap(linkedLibraries)
         let frameworks = libraries.map(Self.frameworks(in:)) ?? []
         func reading(_ runtime: AppRuntime?) -> Reading {
@@ -509,7 +522,7 @@ public enum AppRuntimeDetector {
         // whole runtime, the load commands describe the launcher, not the app.
         if followingNestedBundle,
            let nested = nestedInterface(
-            in: contents, linkedLibraries: linkedLibraries,
+            in: contents, images: images, linkedLibraries: linkedLibraries,
             carriesTauriCrate: carriesTauriCrate, goBuildInfo: goBuildInfo,
             markers: markers, constants: constants, fm: fm) {
             return nested.reading
@@ -543,21 +556,22 @@ public enum AppRuntimeDetector {
         // `go build` and cgo on may pull in a dependency that links AppKit,
         // without being any less MyGo — and the native rule would claim it first.
         if let executable, let modules = goBuildInfo(executable),
-           let runtime = goRuntime(modules, executable: executable) {
+           let runtime = goRuntime(modules, image: image) {
             return reading(runtime)
         }
 
         // A C string selects a candidate, never a Rust framework. Source
         // browsers can carry paths, crate versions and even example type names.
         if let executable, let matches = markers(executable) {
-            let crates = RustSourceLocations.confirmed(at: executable, candidates: matches, constants: constants) {
+            let crates = RustSourceLocations.confirmed(in: image, candidates: matches, constants: constants) { image in
                 // Older cargo-bundle packages can lack window-runtime paths.
                 // The current image must already have versioned core locations.
                 // A separate version lookup can only veto that proof.
                 infoPlist["LSRequiresCarbon"] as? Bool == true
                     && infoPlist["CSResourcesFileMapped"] as? Bool == true
                     && MachOImports.links(libraries, framework: "WebKit")
-                    && carriesTauriCrate(bundleURL)
+                    && (carriesTauriCrate?(bundleURL) ?? (RuntimeVersion.read(
+                        .tauri, bundleAt: bundleURL, scanningBinaries: true, pinned: image) != nil))
             }
             // The packaged runner has an app.json, even for a Rust app
             // without compiled TSX. The standalone runner also needs the
@@ -745,12 +759,12 @@ public enum AppRuntimeDetector {
     /// without this the row would say Electron and the popover would have no
     /// version to show, from a bundle that plainly carries one.
     public static func interfaceBundle(at bundleURL: URL) -> URL {
+        let images = Images()
         guard let nested = nestedInterface(
-            in: bundleURL.appendingPathComponent("Contents"),
-            linkedLibraries: { MachOImports.linkedLibraries(at: $0) },
-            carriesTauriCrate: RuntimeVersion.carriesTauriCrate(bundleAt:),
-            goBuildInfo: { GoBuildInfo.read(at: $0) },
-            markers: { cstrings(at: $0)?.withUnsafeBytes(BinaryMarker.found) },
+            in: bundleURL.appendingPathComponent("Contents"), images: images,
+            linkedLibraries: images.linkedLibraries,
+            carriesTauriCrate: nil,
+            goBuildInfo: images.goBuildInfo, markers: images.markers,
             constants: nil,
             fm: FileManager.default)
         else { return bundleURL }
@@ -765,9 +779,9 @@ public enum AppRuntimeDetector {
     /// `interfaceBundle` have to reach the same verdict for the runtime's name and
     /// its version to describe the same bundle.
     private static func nestedInterface(
-        in contents: URL,
+        in contents: URL, images: Images,
         linkedLibraries: LibraryReader,
-        carriesTauriCrate: TauriProof,
+        carriesTauriCrate: TauriProof?,
         goBuildInfo: GoBuildInfoReader,
         markers: (URL) -> Set<BinaryMarker>?,
         constants: ConstantReader?,
@@ -803,10 +817,10 @@ public enum AppRuntimeDetector {
         let plist = NSDictionary(
             contentsOf: nested.appendingPathComponent("Contents/Info.plist")) as? [String: Any]
         let reading = read(
-            bundleAt: nested, isiOSAppOnMac: false, infoPlist: plist ?? [:],
+            bundleAt: nested, isiOSAppOnMac: false, infoPlist: plist ?? [:], images: images,
             linkedLibraries: linkedLibraries, carriesTauriCrate: carriesTauriCrate,
             goBuildInfo: goBuildInfo, markers: markers, constants: constants, followingNestedBundle: false)
-        guard let runtime = reading.runtime, runtime.isBundled else { return nil }
+        guard let runtime = images.validated(reading).runtime, runtime.isBundled else { return nil }
         return (nested, reading)
     }
 

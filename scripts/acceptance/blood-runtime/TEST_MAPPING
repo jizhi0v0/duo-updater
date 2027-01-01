@@ -20,6 +20,7 @@
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Scan/MyGoUpdateConfig.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Scan/RuntimeComposition.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Scan/RuntimeVersion.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Scan/RuntimeImage.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Scan/TauriProofStore.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Support/RuntimeArtwork.swift"
   ],
@@ -35,6 +36,10 @@
     "rust-vendored-paths",
     "rust-prefilter-replacement",
     "rust-version-replacement",
+    "go-image-replacement",
+    "rust-source-alias",
+    "rust-linkage-replacement",
+    "tauri-version-descriptor",
     "nsh-standalone",
     "framework-rescan",
     "native-ui",

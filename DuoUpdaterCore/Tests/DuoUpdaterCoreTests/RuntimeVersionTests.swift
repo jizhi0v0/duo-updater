@@ -408,7 +408,7 @@ private let stamp = Date(timeIntervalSince1970: 1_700_000_000)
 
     let executable = b.bundle.appendingPathComponent("Contents/MacOS/Shell")
     let before = try FileManager.default.attributesOfItem(atPath: executable.path)
-    let identity = try #require(RuntimeVersion.executableIdentity(of: executable))
+    let identity = try #require(RuntimeImage.Identity(at: executable)?.cacheKey)
     let absence = TauriProofStore.shared.lookup(forBundleAt: b.bundle.path, identity: identity)
     #expect(absence == .some(nil))
     try b.executable("Shell", containing: "registry/src/index/tauri-2.9.9/src/lib.r", stampedAt: stamp)
@@ -418,7 +418,7 @@ private let stamp = Date(timeIntervalSince1970: 1_700_000_000)
     try #require(after[.modificationDate] as? Date == stamp,
                  "and the same modification date — restoring one is lossy, so both are stamped")
 
-    #expect(RuntimeVersion.executableIdentity(of: executable) != identity)
+    #expect(RuntimeImage.Identity(at: executable)?.cacheKey != identity)
     #expect(b.version(.tauri) == "2.9.9")
 }
 
@@ -435,7 +435,7 @@ private let stamp = Date(timeIntervalSince1970: 1_700_000_000)
     let b = try VersionBundle("DiskCached"); defer { b.cleanUp() }
     try b.executable("DiskCached", containing: "registry/src/index/tauri-2.11.5/src/lib.rs")
     let executable = b.bundle.appendingPathComponent("Contents/MacOS/DiskCached")
-    let identity = try #require(RuntimeVersion.executableIdentity(of: executable))
+    let identity = try #require(RuntimeImage.Identity(at: executable)?.cacheKey)
 
     // Plant a disk answer that disagrees with what the binary actually
     // contains. Returning it — rather than the real 2.11.5 — is the only way
@@ -461,7 +461,7 @@ func anUnreadableBinaryLeavesNoDiskRecordBehind() throws {
     try b.executable("Locked", containing: "registry/src/index/tauri-2.11.5/src/lib.rs")
     let executable = b.bundle.appendingPathComponent("Contents/MacOS/Locked")
     try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: executable.path)
-    let identity = try #require(RuntimeVersion.executableIdentity(of: executable),
+    let identity = try #require(RuntimeImage.Identity(at: executable)?.cacheKey,
                                  "identity comes from stat, which chmod 000 does not block")
 
     defer {

@@ -44,32 +44,7 @@ enum RustSourceLocations {
 
     typealias Marker = AppRuntimeDetector.BinaryMarker
 
-    /// Never retain a handle or file contents between scans. A new file at
-    /// the same path, even with a matching timestamp, needs a fresh proof.
-    private struct Identity: Equatable {
-        let device: dev_t
-        let inode: ino_t
-        let length: off_t
-        let changed: Int
-        let nanos: Int
-
-        init?(_ file: FileHandle) {
-            var value = stat()
-            guard fstat(file.fileDescriptor, &value) == 0, value.st_mode & S_IFMT == S_IFREG else { return nil }
-            device = value.st_dev
-            inode = value.st_ino
-            length = value.st_size
-            changed = value.st_ctimespec.tv_sec
-            nanos = value.st_ctimespec.tv_nsec
-        }
-
-        func stillAt(_ url: URL) -> Bool {
-            var value = stat()
-            return stat(url.path, &value) == 0 && value.st_dev == device && value.st_ino == inode
-                && value.st_size == length && value.st_ctimespec.tv_sec == changed
-                && value.st_ctimespec.tv_nsec == nanos
-        }
-    }
+    typealias Identity = RuntimeImage.Identity
 
     private struct Proof {
         let identity: Identity
@@ -80,13 +55,11 @@ enum RustSourceLocations {
     private static let cache = Mutex<[String: Proof]>([:])
 
     static func confirmed(
-        at url: URL, candidates: Set<Marker>, constants: AppRuntimeDetector.ConstantReader?,
-        legacyTauri: () -> Bool
+        in image: RuntimeImage?, candidates: Set<Marker>, constants: AppRuntimeDetector.ConstantReader?,
+        legacyTauri: (RuntimeImage) -> Bool
     ) -> Set<Marker> {
-        guard !candidates.isDisjoint(with: [.gpui, .egui, .nshCore, .tauri]),
-              let file = try? FileHandle(forReadingFrom: url) else { return [] }
-        defer { try? file.close() }
-        guard let identity = Identity(file) else { return [] }
+        guard let image, !candidates.isDisjoint(with: [.gpui, .egui, .nshCore, .tauri]) else { return [] }
+        let url = image.url, identity = image.identity
 
         // The scan's string-table pass is only a prefilter. Load commands,
         // WebKit, implementation names, paths, fixups and records all come
@@ -96,7 +69,7 @@ enum RustSourceLocations {
         if let hit = cache.withLock({ $0[url.path] }), hit.identity == identity {
             proof = hit
         } else {
-            guard let result = read(file, identity: identity), identity == Identity(file) else { return [] }
+            guard let result = read(image), image.isCurrent else { return [] }
             proof = result
             if !proof.crates.isEmpty {
                 cache.withLock {
@@ -115,18 +88,19 @@ enum RustSourceLocations {
             }
         }
         if crates.contains(.tauri), !crates.contains(.tauriWry),
-           proof.candidates.contains(.tauriWry) || !legacyTauri() {
+           proof.candidates.contains(.tauriWry) || !legacyTauri(image) {
             crates.remove(.tauri)
         }
-        return identity.stillAt(url) ? crates : []
+        return image.isCurrent ? crates : []
     }
 
     private static let implementations: [Marker: AppRuntimeDetector.RustConstant] = [
         .gpui: .gpui, .egui: .egui, .nshPlatform: .nsh,
     ]
 
-    private static func read(_ file: FileHandle, identity: Identity) -> Proof? {
-        guard let commands = MachOImports.loadCommands(from: file),
+    private static func read(_ image: RuntimeImage) -> Proof? {
+        let file = image.file
+        guard let commands = image.commands,
               let strings = commands.section("__TEXT", "__cstring"),
               strings.range.offset > 0, strings.range.size > 0,
               strings.range.size <= AppRuntimeDetector.cstringLimit,
@@ -204,6 +178,6 @@ enum RustSourceLocations {
             }
         }
         guard complete else { return nil }
-        return Proof(identity: identity, candidates: candidates, crates: Set(needles.map { $0.0 }).subtracting(pending))
+        return Proof(identity: image.identity, candidates: candidates, crates: Set(needles.map { $0.0 }).subtracting(pending))
     }
 }

@@ -223,24 +223,26 @@ private func section(
     return Data(bytes)
 }
 
-/// A thin 64-bit Mach-O whose single `__DATA` segment holds `__data` and, when
-/// given, `__go_buildinfo` — the section's bytes laid down after the load
-/// commands, where its `offset` points.
-private func image(buildInfo: Data?, cpu: UInt32 = 0x0100_000c, pcln: Data? = nil) -> Data {
+/// A thin 64-bit Mach-O with an optional __TEXT segment for the MyGo feed.
+private func image(
+    buildInfo: Data?, cpu: UInt32 = 0x0100_000c, pcln: Data? = nil, rodata: Data? = nil
+) -> Data {
     let sections = (buildInfo == nil ? 1 : 2) + (pcln == nil ? 0 : 1)
     let commandSize = 72 + 80 * sections
     let headerSize = 32
-    let dataOffset = UInt32(headerSize + commandSize)
+    let textCommandSize = rodata == nil ? 0 : 72 + 80
+    let dataOffset = UInt32(headerSize + commandSize + textCommandSize)
+    let dataSize = (buildInfo?.count ?? 0) + (pcln?.count ?? 0)
 
     var file = Data()
-    file.le32(0xfeed_facf, cpu, 0, 2, 1, UInt32(commandSize), 0, 0)
+    file.le32(0xfeed_facf, cpu, 0, 2, rodata == nil ? 1 : 2, UInt32(commandSize + textCommandSize), 0, 0)
     file.le32(0x19, UInt32(commandSize))
     file.name("__DATA")
-    file.le64(0, 0, UInt64(dataOffset), UInt64((buildInfo?.count ?? 0) + (pcln?.count ?? 0)))
+    file.le64(0, 0, UInt64(dataOffset), UInt64(dataSize))
     file.le32(3, 3, UInt32(sections), 0)
-    func sectionHeader(_ name: String, offset: UInt32, size: Int) {
+    func sectionHeader(_ name: String, segment: String = "__DATA", offset: UInt32, size: Int) {
         file.name(name)
-        file.name("__DATA")
+        file.name(segment)
         file.le64(0, UInt64(size))
         file.le32(offset, 3, 0, 0, 0, 0, 0, 0)
     }
@@ -252,8 +254,17 @@ private func image(buildInfo: Data?, cpu: UInt32 = 0x0100_000c, pcln: Data? = ni
     if let pcln {
         sectionHeader("__gopclntab", offset: dataOffset + UInt32(buildInfo?.count ?? 0), size: pcln.count)
     }
+    if let rodata {
+        let offset = dataOffset + UInt32(dataSize)
+        file.le32(0x19, UInt32(textCommandSize))
+        file.name("__TEXT")
+        file.le64(0, 0, UInt64(offset), UInt64(rodata.count))
+        file.le32(5, 5, 1, 0)
+        sectionHeader("__rodata", segment: "__TEXT", offset: offset, size: rodata.count)
+    }
     if let buildInfo { file.append(buildInfo) }
     if let pcln { file.append(pcln) }
+    if let rodata { file.append(rodata) }
     return file
 }
 
@@ -523,8 +534,7 @@ private let otherGoApp = GoBuildInfo.parse(goVersion: "go1.26.0", modinfo: """
 
 /// Include a source-path decoy after the function names and read the selected
 /// slice through the production module and function readers.
-private func goVerdict(_ modules: [String], names: [String], decoy: String = "") throws -> AppRuntime? {
-    let scratch = try Scratch(); defer { scratch.cleanUp() }
+private func goImage(_ modules: [String], names: [String], decoy: String = "", rodata: Data? = nil) -> Data {
     let records = modules.map { "dep\t\($0)\tv1.2.3\n" }.joined()
     let table = Data((["runtime.main"] + names + [""]).joined(separator: "\0").utf8)
     var pcln = Data()
@@ -532,7 +542,12 @@ private func goVerdict(_ modules: [String], names: [String], decoy: String = "")
     pcln.le64(0, 0, 0, 72, UInt64(72 + table.count), 0, 0, 0)
     pcln.append(table)
     pcln.append(Data("\0\(decoy)\0".utf8))
-    let bundle = try scratch.app(fat(image(buildInfo: section(modinfo: records), pcln: pcln)))
+    return fat(image(buildInfo: section(modinfo: records), pcln: pcln, rodata: rodata))
+}
+
+private func goVerdict(_ modules: [String], names: [String], decoy: String = "") throws -> AppRuntime? {
+    let scratch = try Scratch(); defer { scratch.cleanUp() }
+    let bundle = try scratch.app(goImage(modules, names: names, decoy: decoy))
     return AppRuntimeDetector.read(
         bundleAt: bundle, isiOSAppOnMac: false, infoPlist: ["CFBundleExecutable": "demo"]).runtime
 }
@@ -571,4 +586,33 @@ private func goVerdict(_ modules: [String], names: [String], decoy: String = "")
         #expect(try goVerdict([mygo, path], names: [path + entry]) == .wails)
         #expect(try goVerdict([mygo, path], names: [mygoRun, path + entry]) == nil)
     }
+}
+
+@Test func goReadsKeepTheOriginalImageAndDiscardItsFeedAfterReplacement() throws {
+    let scratch = try Scratch(); defer { scratch.cleanUp() }
+    let mygo = "github.com/egoist/mygo"
+    let wails = "github.com/wailsapp/wails/v2"
+    let key = Data(repeating: 7, count: 32).base64EncodedString()
+    let feed = "https://example.com/demo/update-darwin-arm64.json"
+    let rodata = Data("\(feed)\0\(key)\0".utf8)
+    let original = goImage([mygo, wails], names: [mygo + ".(*Application).Run"], rodata: rodata)
+    let bundle = try scratch.app(original)
+    let url = bundle.appendingPathComponent("Contents/MacOS/demo")
+    let pinned = try #require(RuntimeImage(url))
+    let info = try #require(pinned.goBuildInfo)
+    #expect(AppRuntimeDetector.goRuntime(info, image: pinned) == .mygo)
+    #expect(MyGoUpdateConfig.read(bundleAt: bundle) == MyGoUpdateConfig(feed: feed, publicKey: key))
+    #expect(pinned.myGoUpdate?.feed == feed)
+
+    // Both have valid config bytes. Only the original resolves to MyGo.
+    let replacement = goImage([mygo, wails, "gioui.org"], names: [wails + ".Run"], rodata: rodata)
+    try replacement.write(to: url, options: .atomic)
+    let fresh = try #require(RuntimeImage(url))
+    let updated = try #require(fresh.goBuildInfo)
+    #expect(updated != info)
+    #expect(AppRuntimeDetector.goRuntime(updated, image: fresh) == .wails)
+    #expect(MyGoUpdateConfig.read(bundleAt: bundle) == nil)
+    #expect(pinned.goBuildInfo == info)
+    #expect(AppRuntimeDetector.goRuntime(info, image: pinned) == .mygo)
+    #expect(pinned.myGoUpdate == nil)
 }

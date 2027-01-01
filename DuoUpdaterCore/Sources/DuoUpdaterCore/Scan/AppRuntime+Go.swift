@@ -8,7 +8,7 @@ extension AppRuntimeDetector {
     /// A module may supply just a helper package. Require a linked event loop
     /// for the new frameworks and to resolve competing Go frameworks. Keep the
     /// existing single-module MyGo and Wails paths independent of symbol layout.
-    static func goRuntime(_ info: GoBuildInfo, executable: URL) -> AppRuntime? {
+    static func goRuntime(_ info: GoBuildInfo, image: RuntimeImage?) -> AppRuntime? {
         var candidates: [AppRuntime: [String]] = [:]
         if info.module(myGoModule) != nil {
             candidates[.mygo] = ["\(myGoModule).(*Application).Run"]
@@ -38,7 +38,7 @@ extension AppRuntimeDetector {
         if candidates.count == 1, let only = candidates.keys.first, only == .mygo || only == .wails {
             return only
         }
-        guard !candidates.isEmpty, let names = goFunctionNames(at: executable) else { return nil }
+        guard !candidates.isEmpty, let image, let names = goFunctionNames(in: image) else { return nil }
         let matches = candidates.filter { _, entries in
             entries.contains { RuntimeComposition.contains(names, "\0" + $0 + "\0") }
         }
@@ -47,17 +47,17 @@ extension AppRuntimeDetector {
 
     /// Go 1.18+ 64-bit little-endian pcHeader. Read just funcnametab, bounded
     /// by the next table (cutab), excluding source paths and line metadata.
-    private static func goFunctionNames(at url: URL) -> Data? {
-        guard let range = MachOImports.loadCommands(at: url)?.sections.first(where: {
+    private static func goFunctionNames(in image: RuntimeImage) -> Data? {
+        guard let range = image.commands?.sections.first(where: {
             $0.name == "__gopclntab"
         })?.range, range.offset > 0, range.size >= 72,
-              let header = CLIRuntimeDetector.readBytes(url, range.offset, 48),
+              let header = CLIRuntimeDetector.readBytes(from: image.file, range.offset, 48),
               header.starts(with: [0xf0, 0xff, 0xff, 0xff]) || header.starts(with: [0xf1, 0xff, 0xff, 0xff]),
               header[7] == 8 else { return nil }
         let start = header.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 32, as: UInt64.self) }
         let end = header.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 40, as: UInt64.self) }
         guard start >= 72, start < end, end <= range.size, end - start <= 16 << 20,
               end <= UInt64.max - range.offset else { return nil }
-        return CLIRuntimeDetector.readBytes(url, range.offset + start, Int(end - start))
+        return CLIRuntimeDetector.readBytes(from: image.file, range.offset + start, Int(end - start))
     }
 }

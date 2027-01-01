@@ -116,7 +116,7 @@ public struct GoBuildInfo: Sendable, Equatable {
         return read(from: handle, section: section)
     }
 
-    private static func read(from handle: FileHandle, section: MachOImports.FileRange) -> GoBuildInfo? {
+    fileprivate static func read(from handle: FileHandle, section: MachOImports.FileRange) -> GoBuildInfo? {
         guard section.size >= 32, section.size <= maxSectionBytes,
               (try? handle.seek(toOffset: section.offset)) != nil,
               let bytes = try? handle.read(upToCount: Int(section.size)),
@@ -227,5 +227,12 @@ public struct GoBuildInfo: Sendable, Equatable {
         let end = cursor + Int(length)
         defer { cursor = end }
         return bytes[cursor..<end]
+    }
+}
+
+extension RuntimeImage {
+    var goBuildInfo: GoBuildInfo? {
+        guard let section = commands?.goBuildInfo else { return nil }
+        return GoBuildInfo.read(from: file, section: section)
     }
 }

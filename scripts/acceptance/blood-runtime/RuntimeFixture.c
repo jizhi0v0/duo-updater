@@ -90,6 +90,16 @@ static const struct {
 } pcln = {0xfffffff1, 0x08040000, 3, 0, 0, 72, 72+sizeof(NAMES), 0, 0, 0, NAMES};
 #endif
 
+// Identical crate candidates, different load commands and implementations.
+#ifdef FIXTURE_noWebKitMixed
+#define FIXTURE_corePair
+#define FIXTURE_pathOnly
+#endif
+#ifdef FIXTURE_webKitMixed
+#define FIXTURE_corePair
+#define FIXTURE_gpuiOnly
+#endif
+
 // Model the observed 64-bit rustc Location layout. String literals go in
 // __TEXT,__cstring and the linker fixes up their addresses in __DATA_CONST.
 struct location {
@@ -115,6 +125,8 @@ struct location {
 #define SCENE "crates/gpui/src/scene.rs"
 #if defined(FIXTURE_rust) || defined(FIXTURE_gpuiOnly) || defined(FIXTURE_seam) || defined(FIXTURE_conflict) || defined(FIXTURE_pathOnly) || defined(FIXTURE_mixed) || defined(FIXTURE_gpuiLinks)
 RECORDS gui[] = { FILE_PAIR(WINDOW), FILE_PAIR(SCENE) };
+#elif defined(FIXTURE_alias)
+RECORDS gui[] = { FILE_PAIR("gpui/src/app.rs"), FILE_PAIR("gpui/src/./app.rs") };
 #elif defined(FIXTURE_badAddress)
 RECORDS gui[] = { FILE_PAIR(WINDOW), LOC(SCENE, 19), {&SCENE[1], sizeof(SCENE) - 2, 57, 6} };
 #elif defined(FIXTURE_badLength)
@@ -191,7 +203,7 @@ static const char entry[] = "run_app must be called on the main thread";
 // Keep the wrong-section and missing-path cases independent.
 #if defined(FIXTURE_rust) || defined(FIXTURE_gpuiOnly) || defined(FIXTURE_seam) || defined(FIXTURE_wrongImpl) || \
     defined(FIXTURE_conflict) || defined(FIXTURE_docOnly) || defined(FIXTURE_badAddress) || defined(FIXTURE_badLength) || \
-    defined(FIXTURE_badColumn) || defined(FIXTURE_badLine) || defined(FIXTURE_duplicate) || \
+    defined(FIXTURE_badColumn) || defined(FIXTURE_badLine) || defined(FIXTURE_duplicate) || defined(FIXTURE_alias) || \
     defined(FIXTURE_foreignRecords) || defined(FIXTURE_eguiDecoy) || defined(FIXTURE_gpuiLinks)
 __attribute__((used,section("__TEXT,__const")))
 static const char app[] = "gpui::app::App";

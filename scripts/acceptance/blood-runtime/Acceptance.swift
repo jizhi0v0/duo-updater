@@ -151,6 +151,10 @@ enum BloodRuntimeProbe {
         }
         print("CASE go-loop-conflicts")
 
+        let dual = try sample("dual")
+        try BloodAcceptance.goReplacement(home: home, first: both.path, second: dual.path, owner: owner.path)
+        print("CASE go-image-replacement")
+
         let collision = try sample("collision")
         let rust = try sample("rust"), painter = try sample("painter")
         let pure = try sample("gpuiOnly")
@@ -219,6 +223,9 @@ enum BloodRuntimeProbe {
         }
         try checkRust("unownedVersion", .native, cargo: true)
         print("CASE rust-vendored-paths")
+        try checkRust("alias", .native)
+        try checkRust("gpuiOnly", .gpui)
+        print("CASE rust-source-alias")
 
         // Replace the image after the initial string-table read but
         // before opening the descriptor for the compiler records.
@@ -244,7 +251,7 @@ enum BloodRuntimeProbe {
                     }
                     return strings
                 })
-            precondition(swapped && during.runtime == .native)
+            precondition(swapped && during.runtime == nil && during.binary == nil)
             let rescan = scanner.scan(bundlesAt: [copy])
             precondition(rescan.count == 1 && rescan[0].runtime == expected)
             precondition(AppRuntimeDetector.detect(
@@ -253,6 +260,8 @@ enum BloodRuntimeProbe {
         try replaceAfterPrefilter("pathOnly", "conflict", cargo: false, expected: nil)
         try replaceAfterPrefilter("noTauriVersion", "fakeBackend", cargo: true, expected: .native)
         print("CASE rust-prefilter-replacement")
+        try replaceAfterPrefilter("noWebKitMixed", "webKitMixed", cargo: false, expected: .tauri)
+        print("CASE rust-linkage-replacement")
 
         // Keep both the file length and the timestamp constant while
         // replacing the only registry versions with workspace paths.
@@ -277,6 +286,9 @@ enum BloodRuntimeProbe {
             precondition(RuntimeVersion.read(.tauri, bundleAt: legacy.path, scanningBinaries: true) == version)
         }
         print("CASE rust-version-replacement")
+        let workspace = try sample("noTauriVersion", cargo: true)
+        try BloodAcceptance.tauriReplacement(home: home, registry: legacy.path, workspace: workspace.path)
+        print("CASE tauri-version-descriptor")
 
         // Neither image is a framework on its own. Return the real constants
         // of the first image as its path changes to the second image.
@@ -302,7 +314,8 @@ enum BloodRuntimeProbe {
                 original = bytes
                 return bytes
             }
-            precondition(original != nil && during == .native)
+            // Neither old nor new evidence may be published for a changed path.
+            precondition(original != nil && during == nil)
             precondition(read() == .native && scanner.scan(bundlesAt: [copy]).first?.runtime == .native)
         }
         // A previous positive proof must also expire at an unchanged URL

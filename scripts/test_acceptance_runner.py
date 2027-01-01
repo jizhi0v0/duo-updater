@@ -748,6 +748,126 @@ class Commands(unittest.TestCase):
         self.assertEqual([c["prior_gaps"] for c in calls], [[], ["[P1] error path"]])
         self.assertFalse(self.status)
 
+    def test_diagnosis_command_persists_only_the_matching_goal_and_latest_round(self):
+        rev = gate.revision(self.data)
+        code = [dict(rev, round=n, kind="code", result="blocked", causes=[dict(key=f"row-{n}", kind="defect")])
+                for n in range(1, 4)]
+        directory = self.work / "scope-reviews" / local.REPO / str(self.pr)
+        directory.mkdir(parents=True)
+        latest = dict(rev, round=4, approved=False, gaps=["[P1] missing"], causes=[dict(key="row-3", kind="proof")])
+        local.save_round(directory / "round-4.json", latest)
+        note = "User confirmed the new outcome after independent verification."
+        def log(n):
+            with patch("sys.argv", ["flow", "log", "--pr", str(self.pr), "diagnosis",
+                                    "--round", str(n), "--note", note]), patch.object(flow.os, "umask"):
+                return flow.main()
+        key = str(self.pr)
+        ledger = self.work / "flow/pilot.json"
+        with patch.object(flow, "STATE", self.work):
+            for unrelated in (dict(target="next"), dict(intent="old")):
+                with flow.ledger() as rows:
+                    rows[key] = dict(status="paused", revisions=[rev],
+                                     events=[dict(event, **unrelated) for event in code])
+                before = ledger.read_bytes()
+                with self.assertRaisesRegex(ValueError, "stalled|latest review"):
+                    log(4)
+                self.assertEqual(ledger.read_bytes(), before)
+            with flow.ledger() as rows:
+                rows[key]["events"] = code
+            before = ledger.read_bytes()
+            with self.assertRaisesRegex(ValueError, "stalled|latest review"):
+                log(3)
+            self.assertEqual(ledger.read_bytes(), before)
+            self.assertEqual(log(4)["used"], 4)
+            with flow.ledger() as rows:
+                events = rows[key]["events"]
+                self.assertEqual(events[:-1], code)
+                decision = events[-1]
+                self.assertEqual((decision["note"], decision["round"], decision["keys"]),
+                                 (note, 4, ["row-3"]))
+                for other in (dict(target="next"), dict(intent="old")):
+                    mixed = [latest, dict(latest, **other)] + events + [dict(code[-1], **other)]
+                    local.check_progress(local.progress_records(mixed, rev))
+                self.assertEqual(flow.scope(key), [latest])
+
+    def test_diagnosis_binds_both_histories_and_only_resumes_review(self):
+        for change in (False, True):
+            with self.subTest(change=change):
+                self.pr += 1
+                self.status = []
+                self.diagnosed_repair(change)
+
+    def diagnosed_repair(self, change):
+        rev = gate.revision(self.data)
+        folder = local.REVIEW_STATE / local.REPO / str(self.pr)
+        folder.mkdir(parents=True)
+        self.previous_status = {}
+        ledger = local.REVIEW_STATE.parent / "flow/pilot.json"
+        ledger.parent.mkdir(exist_ok=True)
+        row = dict(status="active", revisions=[rev], events=[])
+        for n in range(1, 4):
+            old = dict(rev, head=str(n)*40, round=n)
+            saved = dict(old, attempt=n, approved=False, gaps=["[P1] missing"],
+                         causes=[dict(key="proof" if n != 2 else "other", kind="proof")])
+            local.save_round(folder / f"round-{n}.json", saved)
+            row["events"].append(dict(old, kind="code", result="blocked",
+                                      causes=[dict(key="row", kind="defect")]))
+        failed = dict(context=gate.context(self.pr, "review"), owner=1, state="failure")
+        self.previous_status[old["head"]] = [failed, dict(failed, state="pending", id=3)]
+        opts = ("--owner-follow-up", "--reason", "Verify repair", "--packet", str(self.work / f"fourth-{change}"))
+        def save():
+            ledger.write_text(json.dumps({str(self.pr): row}))
+        def refused():
+            save()
+            with patch.object(local, "review") as model, self.assertRaisesRegex(ValueError, "recurring"):
+                self.command("review", *opts)
+            model.assert_not_called()
+            self.assertFalse(self.status)
+            self.assertFalse((folder / "round-4.json").exists())
+        refused()
+        args = argparse.Namespace(kind="diagnosis", round=3, result=None, seconds=None, cause=None,
+                                  note="Independent checks verified both findings. User chose to continue.")
+        with patch.object(flow, "scope", side_effect=lambda key: sorted(
+                [json.loads(p.read_text()) for p in folder.glob("round-*.json")], key=lambda r: r["round"])):
+            for invalid in (dict(round=1), dict(note=" "), dict(result="approved")):
+                with patch.dict(vars(args), invalid), self.assertRaisesRegex(ValueError, "stalled|latest review"):
+                    flow.record(str(self.pr), row, args, 10)
+            flow.record(str(self.pr), row, args, 11)
+            self.assertEqual(flow.summary(str(self.pr), row)["used"], 3)
+        self.assertEqual(row["events"][-1]["keys"], ["proof", "row"])
+        with patch.dict(row["events"][0], note="Changed evidence"):
+            refused()
+        local.save_round(folder / "round-3.json", dict(saved, gaps=["[P1] new evidence"]))
+        refused()
+        local.save_round(folder / "round-3.json", saved)
+        save()
+        with patch.dict(self.previous_status[old["head"]][1], id=8), self.assertRaisesRegex(ValueError, "failed owner"):
+            self.command("plan", *opts)
+        self.command("plan", *opts)
+        self.assertFalse(self.status)
+        verdict = dict(head=self.head, approved=True, analysis="Checked path", gaps=[], notes=[],
+                       coverage=[dict(case="folders/add", observation="Row visible"),
+                                 dict(case="@release/folders", observation="Optimized build")])
+        def review(*args, **kwargs):
+            if change:
+                row["events"][0]["note"] = "Changed while reviewing"
+                save()
+            return verdict
+        with patch.object(local, "review", side_effect=review) as model:
+            if change:
+                with self.assertRaisesRegex(ValueError, "recurring"):
+                    self.command("review", *opts)
+            else:
+                self.command("review", *opts)
+        model.assert_called_once()
+        self.assertEqual(self.status[0]["state"], "failure" if change else "success")
+        if not change:
+            self.assertEqual(self.status[0]["description"], gate.review_stamp(local.REPO, self.pr, self.scope))
+            fresh = json.loads((folder / "round-4.json").read_text())
+            self.assertEqual((fresh["head"], fresh["attempt"], fresh["approved"]),
+                             (self.head, self.status[1]["id"], True))
+        self.assertEqual(json.loads((folder / "round-3.json").read_text()), saved)
+
     def test_cross_round_cause_validation_and_stalls(self):
         def decision(key, kind="proof"):
             return dict(gaps=["[P1] missing guard"], notes=[], causes=[dict(key=key, kind=kind)])
@@ -790,7 +910,7 @@ class Commands(unittest.TestCase):
         ledger = local.REVIEW_STATE.parent / "flow/pilot.json"
         ledger.parent.mkdir(exist_ok=True)
         args = argparse.Namespace(kind=kind, round=number, result=None, seconds=None, previous_verdict=previous, imported_round=imported_round,
-                                  cause=[("defect", key)], note="User specified expected behavior")
+                                  cause=[("defect", key)] if key else [], note="User specified expected behavior")
         with patch.object(flow, "scope", return_value=local.read_rounds(folder)):
             flow.record(str(self.pr), row, args, 10)
         ledger.write_text(json.dumps({str(self.pr): row}))

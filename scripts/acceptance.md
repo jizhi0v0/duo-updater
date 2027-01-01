@@ -366,7 +366,7 @@ being diagnosed. If an imported rejection in round 2 causes a recurrence
 in a round 3 peer, use `--round 3 --imported-round 2 --previous-verdict "$FILE"`.
 The queue position does not determine the imported round.
 Only the exact stalled round,
-recurring cause set and disputed keys resume. This grants no approval.
+recurring cause set, disputed keys and matching finding history resume. This grants no approval.
 An unresolved dispute blocks scope even if a peer logged it before the
 first scope decision or a newer handoff has already arrived.
 Tool failures without a verdict do not count. Stop when verified.

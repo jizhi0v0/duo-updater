@@ -2743,7 +2743,7 @@ class FollowUpReviewRounds(unittest.TestCase):
         self.assertNotIn(data["head"]["sha"], history)
         with local.review_history(PR) as (directory, _):
             self.assertFalse(list(directory.glob("revalidated-*.json")))
-        events.append(dict(first, kind="diagnosis", round=1, keys=[], disputes=["demo"], note="User clarified"))
+        events.append(dict(first, kind="diagnosis", round=1, keys=[], disputes=["demo"], history=local.diagnosis_history(events), note="User clarified"))
         ledger.write_text(json.dumps({str(PR): dict(events=events)}))
         command("plan", "check", "--revalidate")
         check = self.root / ".git/check"

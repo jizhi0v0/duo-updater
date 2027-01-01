@@ -1052,6 +1052,14 @@ def stalled_keys(records):
     return latest, sorted(repeated), sorted(disputes.get(latest, set()))
 
 
+def diagnosis_history(records):
+    """Bind the decision to its findings, independent of import order or later approvals."""
+    evidence = sorted(gate.json_text(r) for r in records
+                      if r.get("kind") == "dispute" or r.get("causes") or r.get("gaps")
+                      or r.get("result") == "blocked")
+    return hashlib.sha256(gate.json_text(evidence).encode()).hexdigest()
+
+
 def check_progress(records):
     # A newer handoff cannot settle an earlier dispute. Compare each user
     # decision with the complete set of findings known for that round.
@@ -1063,6 +1071,7 @@ def check_progress(records):
             continue
         if any(r.get("kind") == "diagnosis" and r.get("round") == latest
                and r.get("keys") == repeated and r.get("disputes") == disputed
+               and r.get("history") == diagnosis_history(history)
                and r.get("note", "").strip() for r in history):
             continue
         raise ValueError(f"Pause and ask the user in chat about recurring causes or disputes in round {latest}: "

@@ -280,7 +280,9 @@ def record(key, row, args, now):
                 raise ValueError("Name the disputed findings from this round")
             event.update(keys=sorted(keys))
         elif repeated or disputes:
-            event.update(keys=repeated, disputes=disputes)
+            if getattr(args, "cause", None) or any(r.get("pending") for r in records):
+                raise ValueError("Diagnose only completed findings")
+            event.update(keys=repeated, disputes=disputes, history=acceptance.diagnosis_history(records))
         else:
             raise ValueError("No stalled review or dispute to diagnose")
         row["events"].append(dict(event, target=rev["target"], intent=rev["intent"], round=args.round, note=args.note))

@@ -412,7 +412,7 @@ class Scheduling(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "ask the user.*wrong-copy"):
                 flow.record("1", row, code, 3)
             self.assertEqual(flow.summary("1", row)["used"], 3)
-            args.kind, args.note = "diagnosis", "User specified target"
+            args.kind, args.note, args.cause = "diagnosis", "User specified target", []
             flow.record("1", row, args, 4)
             flow.record("1", row, code, 5)
             self.assertEqual(flow.summary("1", row)["used"], 4)

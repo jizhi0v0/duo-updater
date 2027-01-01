@@ -2,6 +2,7 @@
 """Exercise the supervised commands without contacting GitHub or a signing machine."""
 
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -261,6 +262,68 @@ class Commands(unittest.TestCase):
             self.command(*command)
         self.assertEqual(path.read_text(), "existing file")
         self.assertFalse(self.status)
+
+    def test_retry_only_without_review_output(self):
+        failure = subprocess.CalledProcessError(1, ["codex"])
+        timeout = subprocess.TimeoutExpired(["codex"], 1200)
+        def write_answer(command, **kwargs):
+            output = command[command.index("--output-last-message") + 1]
+            output.write_text(json.dumps(dict(head=self.head, approved=False, gaps=["[P1] Missing case"], notes=[])))
+        def fail_after_answer(command, **kwargs):
+            write_answer(command, **kwargs)
+            raise failure
+        for errors in ([timeout], [failure, failure], []):
+            calls = iter(errors)
+            def run(command, **kwargs):
+                error = next(calls, None)
+                if error:
+                    raise error
+                (write_answer if errors else fail_after_answer)(command, **kwargs)
+            with tempfile.TemporaryDirectory() as work, patch.object(subprocess, "run", side_effect=run) as process:
+                dest = Path(work) / "result"
+                if len(errors) == 1:
+                    self.assertFalse(local.review(self.scope, "packet", dest, recovery=work)["approved"])
+                else:
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        local.review(self.scope, "packet", dest, recovery=work)
+                    self.assertFalse(dest.exists())
+                self.assertEqual(process.call_count, 2 if errors else 1)
+
+    def test_empty_success_retries_inside_one_attempt(self):
+        packet = self.work / "packet"
+        self.command("plan", "--packet", str(packet))
+        with local.review_history(self.pr) as (directory, _):
+            first = directory / "round-1.json"
+
+        def empty(command, **kwargs):
+            # A successful CLI can either omit the output or leave a zero-byte file.
+            if process.call_count == 2:
+                (kwargs["cwd"] / "verdict.json").touch()
+
+        with patch.object(subprocess, "run", side_effect=empty) as process, \
+                self.assertRaisesRegex(ValueError, "no output after retry"):
+            self.command("review", "--packet", str(packet))
+        self.assertEqual(process.call_count, 2)
+        self.assertEqual([s["state"] for s in self.status], ["failure", "pending"])
+        self.assertFalse(list(directory.glob("round-*.json")))
+        self.assertFalse(list(self.work.glob("packet.*.review.json")))
+
+        def recover(command, **kwargs):
+            output = kwargs["cwd"] / "verdict.json"
+            if process.call_count == 1:
+                output.touch()
+                return
+            output.write_text(json.dumps(dict(head=self.head, approved=True, analysis="Checked", gaps=[], notes=[],
+                coverage=[dict(case="folders/add", observation="Row visible"),
+                          dict(case="@release/folders", observation="Optimized build")])))
+
+        with patch.object(subprocess, "run", side_effect=recover) as process:
+            self.command("review", "--packet", str(packet))
+        self.assertEqual(process.call_count, 2)
+        self.assertEqual([s["state"] for s in self.status], ["success", "pending", "failure", "pending"])
+        self.assertEqual(list(directory.glob("round-*.json")), [first])
+        decision = json.loads(first.read_text())
+        self.assertEqual((decision["round"], decision["attempt"], decision["approved"]), (1, self.status[1]["id"], True))
 
     def test_multiline_packet_to_independent_review(self):
         path = self.work / "input"
@@ -671,11 +734,11 @@ class Commands(unittest.TestCase):
         self.assertEqual([c["prior_gaps"] for c in calls], [[], ["[P1] error path"], ["[P1] error path"]])
         self.assertFalse(self.status)
 
-    def test_owner_follow_up_requires_three_decisions_and_confirmation(self):
+    def test_owner_follow_up_requires_three_decisions_without_terminal(self):
         with local.review_history(self.pr) as (directory, _):
             for i in range(1, 4):
                 local.save_round(directory / f"round-{i}.json",
-                                 dict(round=i, head="c"*40, attempt=i, approved=False, gaps=["missing path"]))
+                                 dict(gate.revision(self.data), round=i, attempt=i, approved=False, gaps=["missing path"]))
         packet = self.work / "manual"
         opts = ("--owner-follow-up", "--reason", "Verify missing path", "--packet", str(packet))
         first = directory / "round-1.json"
@@ -684,23 +747,26 @@ class Commands(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "completed scope"):
             self.command("plan", *opts)
         first.write_bytes(record)
-        self.command("plan", *opts)
-        with patch("sys.stdin.isatty", return_value=False), patch.object(local, "review") as review, \
-                self.assertRaisesRegex(ValueError, "Owner confirmation"):
+        with patch.object(local, "review") as reviewer, self.assertRaisesRegex(ValueError, "new head"):
             self.command("review", *opts)
-        review.assert_not_called()
+        reviewer.assert_not_called()
         self.assertFalse(self.status)
-        with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", return_value="yes"), \
-                self.assertRaisesRegex(ValueError, "Owner confirmation"):
-            self.command("review", *opts)
+        failed = dict(context=gate.context(self.pr, "review"), state="failure", owner=1, id=4)
+        pending = dict(failed, state="pending", id=2)
+        self.previous_status = {self.head: [failed, pending]}
+        self.data["head"]["sha"] = self.head = "d"*40
+        with self.assertRaisesRegex(ValueError, "failed owner"):
+            self.command("plan", *opts)
+        pending["id"] = 3
+        self.command("plan", *opts)
+        self.assertNotIn("carried code reviews", packet.read_text())
         self.authenticated = "2"
         with self.assertRaisesRegex(ValueError, "owner"):
             self.command("review", *opts)
         self.authenticated = "1"
-        answer = f"review {self.pr} {self.head} {gate.digest(packet.read_text())[:12]}"
         verdict = dict(head=self.head, approved=False, analysis="Still missing", gaps=["missing path"],
                        coverage=[], notes=[])
-        with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", return_value=answer), \
+        with patch("sys.stdin", None), \
                 patch.object(local, "review", return_value=verdict) as review, \
                 self.assertRaisesRegex(ValueError, "did not approve"):
             self.command("review", *opts)
@@ -711,6 +777,30 @@ class Commands(unittest.TestCase):
         packet.unlink()
         with self.assertRaisesRegex(ValueError, "new head"):
             self.command("plan", *opts)
+
+    def test_ordinary_fourth_review_requires_fresh_head_and_matching_blockers(self):
+        with local.review_history(self.pr) as (directory, _):
+            for n in range(1, 4):
+                record = dict(gate.revision(self.data), round=n, attempt=n, approved=False, gaps=["[P1] missing"])
+                record["head"] = str(n)*40
+                local.save_round(directory / f"round-{n}.json", record)
+        failed = dict(context=gate.context(self.pr, "review"), state="failure", owner=1, id=4)
+        self.previous_status = {record["head"]: [failed, dict(failed, state="pending", id=3)]}
+        packet = self.work / "repair"
+        opts = ("--owner-follow-up", "--reason", "Verify fix", "--packet", str(packet))
+        self.command("plan", *opts)
+        fresh = self.head
+        for head, change in [("1"*40, {}), ("2"*40, {}), ("3"*40, {}),
+                             (fresh, dict(approved=True)), (fresh, dict(gaps=[])),
+                             (fresh, dict(target="other")), (fresh, dict(intent="changed"))]:
+            self.data["head"]["sha"] = self.head = head
+            local.save_round(directory / "round-3.json", dict(record, **change))
+            with self.subTest(head=head, change=change), patch.object(local, "review") as reviewer, \
+                    self.assertRaisesRegex(ValueError, "rejected third review"):
+                self.command("review", *opts)
+            reviewer.assert_not_called()
+            self.assertFalse(self.status)
+            self.assertFalse((directory / "round-4.json").exists())
 
     def carried_history(self):
         # Exercise the first full scope assessment after two code-only rounds.
@@ -748,19 +838,14 @@ class Commands(unittest.TestCase):
         self.assertEqual(self.render.call_args.kwargs, dict(review_round=3, prior_gaps=("[P1] missing path",)))
         self.assertIn("carried code reviews", packet.read_text())
         self.assertNotIn(row["events"][0]["note"], packet.read_text())
-        with patch("sys.stdin.isatty", return_value=False), patch.object(local, "review") as review, \
-                self.assertRaisesRegex(ValueError, "Owner confirmation"):
-            self.command("review", *opts)
-        review.assert_not_called()
         self.assertFalse(self.status)
         with patch.object(local, "exercise") as run, self.assertRaisesRegex(ValueError, "successful independent"):
             self.command("run", "--vm", "guest", "--record", str(self.work / "record"))
         run.assert_not_called()
-        answer = f"review {self.pr} {self.head} {gate.digest(packet.read_text())[:12]}"
         verdict = dict(head=self.head, approved=True, analysis="Checked path", gaps=[], notes=[],
                        coverage=[dict(case="folders/add", observation="Row appears"),
                                  dict(case="@release/folders", observation="Optimized build")])
-        with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", return_value=answer), \
+        with patch("sys.stdin", None), \
                 patch.object(local, "review", return_value=verdict) as review:
             self.command("review", *opts)
         review.assert_called_once()
@@ -829,7 +914,7 @@ class Commands(unittest.TestCase):
         self.data["head"]["sha"] = self.head = third["head"]
         refused()
 
-    def test_carried_rejection_must_remain_current_during_confirmation_and_review(self):
+    def test_carried_rejection_must_remain_current_before_and_during_review(self):
         directory, _, row = self.carried_history()
         source = self.previous_status[row["revisions"][0]["head"]]
         packet = self.work / "manual"
@@ -838,16 +923,21 @@ class Commands(unittest.TestCase):
         self.check_superseded_source(source, directory / "round-4.json", packet, opts)
 
     def check_superseded_source(self, source, destination, packet, opts):
-        answer = f"review {self.pr} {self.head} {gate.digest(packet.read_text())[:12]}"
 
         def supersede(value):
             source.insert(0, dict(source[0], id=42, state="pending"))
             return value
 
-        with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", side_effect=lambda _: supersede(answer)), \
+        render = self.render
+
+        def replace_during_render(*args, **kwargs):
+            return supersede(render(*args, **kwargs))
+
+        with patch.object(self, "render", side_effect=replace_during_render) as packet_render, \
                 patch.object(local, "review", side_effect=AssertionError("Stale source reached the reviewer")) as review, \
                 self.assertRaisesRegex(ValueError, "failed owner"):
             self.command("review", *opts)
+        packet_render.assert_called_once()
         review.assert_not_called()
         self.assertFalse(self.status)
         self.assertFalse(destination.exists())
@@ -855,7 +945,7 @@ class Commands(unittest.TestCase):
         verdict = dict(head=self.head, approved=True, analysis="Rechecked", gaps=[], notes=[],
                        coverage=[dict(case="folders/add", observation="Row appears"),
                                  dict(case="@release/folders", observation="Optimized build")])
-        with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", return_value=answer), \
+        with patch("sys.stdin", None), \
                 patch.object(local, "review", side_effect=lambda *a, **k: supersede(verdict)) as review, \
                 self.assertRaisesRegex(ValueError, "failed owner"):
             self.command("review", *opts)
@@ -901,8 +991,7 @@ class Commands(unittest.TestCase):
         verdict = dict(head=self.head, approved=True, analysis="Verified final repair", gaps=[], notes=[],
                        coverage=[dict(case="folders/add", observation="Row appears"),
                                  dict(case="@release/folders", observation="Optimized build")])
-        answer = f"review {self.pr} {self.head} {gate.digest(packet.read_text())[:12]}"
-        with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", return_value=answer), \
+        with patch("sys.stdin", None), \
                 patch.object(local, "review", return_value=verdict) as review:
             self.command("review", *opts)
         review.assert_called_once()
@@ -912,7 +1001,7 @@ class Commands(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "No further"):
             self.command("plan", *opts)
 
-    def test_final_repair_requires_a_matching_rejection_and_fresh_confirmation(self):
+    def test_final_repair_requires_a_matching_rejection_without_terminal(self):
         self.check_final_repair(superseded=False)
 
     def test_final_repair_cannot_publish_after_source_is_superseded(self):
@@ -960,10 +1049,6 @@ class Commands(unittest.TestCase):
         self.command("plan", *opts)
         self.assertEqual(self.render.call_args.kwargs, dict(review_round=3, prior_gaps=("missing path",)))
         self.assertIn("round 5", packet.read_text())
-        answer = f"review {self.pr} {self.head} {gate.digest(packet.read_text())[:12]}"
-        with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", return_value="stale"), \
-                self.assertRaisesRegex(ValueError, "Owner confirmation"):
-            self.command("review", *opts)
         self.assertFalse(self.status)
         self.assertFalse((directory / "round-5.json").exists())
         verdict = dict(head=self.head, approved=True, analysis="Fixed", gaps=[], notes=[],
@@ -974,7 +1059,7 @@ class Commands(unittest.TestCase):
                 self.previous_status[old].insert(0, dict(pending, id=9))
             return verdict
 
-        with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", return_value=answer), \
+        with patch("sys.stdin", None), \
                 patch.object(local, "review", side_effect=decide) as review:
             if superseded:
                 with self.assertRaisesRegex(ValueError, "failed owner"):
@@ -1031,16 +1116,13 @@ class Commands(unittest.TestCase):
                     self.command("plan", *opts)
             self.previous_status = {old["head"]: [status, pending]}
             self.command("plan", *opts)
-            with patch("sys.stdin.isatty", return_value=False), self.assertRaisesRegex(ValueError, "Owner confirmation"):
-                self.command("review", *opts)
             self.assertFalse(self.status)
             def decide(*args, **kwargs):
                 pending["id"] += 1
                 return dict(head=self.head, approved=True, analysis="Checked", gaps=[], notes=[],
                             coverage=[dict(case="folders/add", observation="Visible row"),
                                       dict(case="@release/folders", observation="Optimized build")])
-            answer = f"review {self.pr} {self.head} {gate.digest(packet.read_text())[:12]}"
-            with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", return_value=answer), \
+            with patch("sys.stdin", None), \
                     patch.object(local, "review", side_effect=decide), self.assertRaisesRegex(ValueError, "matching independent"):
                 self.command("review", *opts)
         self.assertEqual(path.read_bytes(), original)
@@ -1069,10 +1151,10 @@ class Commands(unittest.TestCase):
             self.post(self.pr, self.head, "review", "success", gate.review_stamp(local.REPO, self.pr, self.scope))
             def supersede(*args):
                 self.post(self.pr, self.head, stage, "pending", "superseded")
-                return "mac"
+                return "mac\n"
             with patch.object(local, "check_host"), patch.object(local, "build_suite"), \
                     patch.object(local, "package", return_value=(None, "a"*64)), \
-                    patch("builtins.input", side_effect=supersede), patch.object(local, "host_probe") as probe, \
+                    patch("sys.stdin", Mock(isatty=lambda: False, readline=supersede)), patch.object(local, "host_probe") as probe, \
                     self.assertRaisesRegex(ValueError, "changed"):
                 self.command("run", "--vm", "guest", "--record", str(self.work / "record"),
                              "--staged", str(self.work / stage))
@@ -1519,7 +1601,7 @@ class Commands(unittest.TestCase):
 
 
 class Staging(unittest.TestCase):
-    def exercise(self, *, guest="CASE case\n", answers=("mac", "vm", "vm", "vm")):
+    def exercise(self, *, guest="CASE case\n", messages=None):
         self.events = []
         plan = dict(head="a" * 40, suites={"one": ["case"], "two": ["case"]})
 
@@ -1529,15 +1611,40 @@ class Staging(unittest.TestCase):
                 output.writestr("Acceptance", "probe")
             return archive, local.archive_digest(archive), "Acceptance", "Acceptance"
 
+        expected = [("mac", None), ("vm", None), ("vm", "one"), ("vm", "two")]
+        replies = []
+        confirmed = []
+
         def event(phase, **detail):
-            self.events.append((phase, detail.get("lane"), detail.get("suite")))
+            lane, suite = detail.get("lane"), detail.get("suite")
+            if phase == "waiting":
+                self.assertEqual((lane, suite), expected[len(confirmed)])
+                self.assertFalse(replies)
+                replies.append(lane + "\n" if messages is None else messages)
+            if phase == "confirmed":
+                self.assertEqual(self.events[-1], ("waiting", lane, suite))
+                self.assertFalse(replies)
+                confirmed.append((lane, suite))
+            self.events.append((phase, lane, suite))
+
+        def read_reply():
+            self.assertEqual(self.events[-1][0], "waiting")
+            self.assertEqual(len(replies), 1)
+            return replies.pop()
+
+        def probe(lane, work):
+            suite = work.name
+            count = 1 if lane == "mac" else (3 if suite == "one" else 4)
+            self.assertEqual(confirmed, expected[:count])
+            self.assertFalse(replies)
+            return "CASE case\n" if lane == "mac" else guest
 
         with patch.object(local, "check_host"), patch.object(local, "build_suite") as build, \
-                patch.object(local, "package", side_effect=package), patch("builtins.input", side_effect=answers), \
+                patch.object(local, "package", side_effect=package), patch("sys.stdin", Mock(isatty=lambda: False, readline=read_reply)), \
                 patch.object(local, "lease_ready", side_effect=[True, True, False, True, True, True]) as leases, \
                 patch.object(local, "preflight", side_effect=[True, True, True, False, True]) as ready, \
-                patch.object(local, "host_probe", return_value="CASE case\n") as host, \
-                patch.object(local, "guest_probe", return_value=guest) as remote, patch("builtins.print"):
+                patch.object(local, "host_probe", side_effect=lambda b, w, **kw: probe("mac", w)) as host, \
+                patch.object(local, "guest_probe", side_effect=lambda b, vm, **kw: probe("vm", b[0].parent)) as remote, patch("builtins.print"):
             check = Mock()
             evidence = local.staged(plan, "guest", 3, check, event, leases=True)
             self.assertEqual([x.args[0] for x in leases.call_args_list], ["screen"] * 2 + ["vm:guest"] * 4)
@@ -1566,7 +1673,7 @@ class Staging(unittest.TestCase):
 
         with patch.object(local, "check_host"), patch.object(local, "build_suite"), \
                 patch.object(local, "package", side_effect=package), patch("builtins.print"), \
-                patch("builtins.input", side_effect=["mac", "mac", "mac", "vm"]), \
+                patch("sys.stdin", io.StringIO("mac\nmac\nmac\nvm\n")), \
                 patch.object(local, "lease_ready", side_effect=[True, False, True, True, True]), \
                 patch.object(local, "preflight", side_effect=[True, False, True, True]), \
                 patch.object(local, "host_probe", side_effect=host), \
@@ -1594,7 +1701,7 @@ class Staging(unittest.TestCase):
         check = Mock()
         with patch.object(local, "check_host"), patch.object(local, "build_suite") as build, \
                 patch.object(local, "package", side_effect=package), patch("builtins.print"), \
-                patch("builtins.input", side_effect=["mac", "vm", "vm"]), \
+                patch("sys.stdin", io.StringIO("mac\nvm\nvm\n")), \
                 patch.object(local, "preflight", return_value=True) as ready, \
                 patch.object(local, "host_probe", return_value="CASE case\n") as host, \
                 patch.object(local, "guest_probe", side_effect=[local.TransferInterrupted(), "CASE case\n"]) as vm:
@@ -1603,13 +1710,20 @@ class Staging(unittest.TestCase):
                          (3, 3, 1, 1, 2))
         self.assertEqual(vm.call_args_list[0], vm.call_args_list[1])
 
+    def test_staged_rejects_terminal_before_build(self):
+        with patch("sys.stdin", Mock(isatty=lambda: True)), patch.object(local, "build_suite") as build, \
+                self.assertRaisesRegex(ValueError, "handoff pipe"):
+            local.staged({}, "guest", 1, Mock(), Mock())
+        build.assert_not_called()
+
     def test_assertion_failure_and_cancel_never_resume(self):
         with self.assertRaisesRegex(ValueError, "Incorrect observations"):
             self.exercise(guest="CASE other\n")
         self.assertEqual(self.events[-1], ("probing", "vm", "one"))
-        with self.assertRaisesRegex(ValueError, "cancelled"):
-            self.exercise(answers=["vm"])
-        self.assertNotIn("probing", [e[0] for e in self.events])
+        for messages in ("", "mac", "vm\n"):
+            with self.subTest(messages=messages), self.assertRaisesRegex(ValueError, "cancelled"):
+                self.exercise(messages=messages)
+            self.assertEqual([e[0] for e in self.events], ["building", "building", "waiting"])
 
     @unittest.skipUnless(os.uname().sysname == "Darwin", "macOS plist tools")
     def test_console_lock_user_and_disk_preflight(self):

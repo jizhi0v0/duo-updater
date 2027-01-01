@@ -234,7 +234,7 @@ class Commands(unittest.TestCase):
 
         with patch("sys.argv", ["acceptance", *args, "--pr", str(self.pr)]), \
                 patch("builtins.print", side_effect=on_print), \
-                patch.object(gate, "Tree", return_value=Mock(sha=self.head)), \
+                patch.object(gate, "Tree", return_value=Mock(sha=self.head, raw=Mock(return_value=b""))), \
                 patch.object(gate, "request", return_value=(self.data, ["App/Sources/Test.swift"])), \
                 patch.object(local, "require_protocol"), \
                 patch.object(gate, "plan", return_value=dict(self.scope)), \
@@ -268,7 +268,7 @@ class Commands(unittest.TestCase):
         timeout = subprocess.TimeoutExpired(["codex"], 1200)
         def write_answer(command, **kwargs):
             output = command[command.index("--output-last-message") + 1]
-            output.write_text(json.dumps(dict(head=self.head, approved=False, gaps=["[P1] Missing case"], notes=[])))
+            output.write_text(json.dumps(dict(head=self.head, approved=False, gaps=["[P1] Missing case"], causes=[dict(key="missing-case", kind="proof")], notes=[])))
         def fail_after_answer(command, **kwargs):
             write_answer(command, **kwargs)
             raise failure
@@ -386,13 +386,23 @@ class Commands(unittest.TestCase):
                 # Each invocation represents a separate malformed transport fixture.
                 self.status.clear()
             result.update(approved=False, gaps=["[P0] wrong target", "[P1] missing guard"],
+                          causes=[dict(key="target", kind="defect"), dict(key="guard", kind="proof")],
                           notes=["[P2] extra variant"])
             with self.assertRaisesRegex(ValueError, "did not approve"):
                 self.command("review", "--packet", str(packet))
             self.assertEqual(self.status[0]["state"], "failure")
             with local.review_history(self.pr) as (_, last):
                 self.assertEqual(last["gaps"], result["gaps"])
+                self.assertEqual(last["causes"], result["causes"])
+                self.assertEqual(last["analysis"], result["analysis"])
                 self.assertFalse(last["approved"])
+            second = self.work / "second"
+            self.command("plan", "--packet", str(second))
+            self.assertIn(gate.json_text(result["causes"]), second.read_text())
+            self.assertIn(result["analysis"], second.read_text())
+            saved = json.loads(next(self.work.glob("input.*.review.json")).read_text())
+            self.assertEqual(saved["intent"], self.scope["intent"])
+            self.assertEqual(saved["target"], self.scope["target"])
 
     def test_verdict_writes_are_exclusive_and_failed_writes_are_retryable(self):
         destination = self.work / "verdict.json"
@@ -706,10 +716,10 @@ class Commands(unittest.TestCase):
         self.render = lambda goal, *_, **kw: gate.json_text(kw)
 
         def reject(command, **kwargs):
-            calls.append(json.loads(kwargs["input"]))
+            calls.append(json.loads(kwargs["input"].splitlines()[-1]))
             command[command.index("--output-last-message") + 1].write_text(json.dumps(dict(
                 head=self.head, approved=False, analysis="Missing case", gaps=["[P1] error path"],
-                notes=[], coverage=[])))
+                causes=[dict(key="error-path", kind="proof")], notes=[], coverage=[])))
 
         with patch.object(subprocess, "run", side_effect=reject):
             with local.review_history(self.pr):
@@ -733,6 +743,132 @@ class Commands(unittest.TestCase):
         self.assertEqual([c["review_round"] for c in calls], [1, 2, 3])
         self.assertEqual([c["prior_gaps"] for c in calls], [[], ["[P1] error path"], ["[P1] error path"]])
         self.assertFalse(self.status)
+
+    def test_cross_round_cause_validation_and_stalls(self):
+        def decision(key, kind="proof"):
+            return dict(gaps=["[P1] missing guard"], notes=[], causes=[dict(key=key, kind=kind)])
+        a, b, c = decision("wrong-copy", "defect"), decision("backup"), decision("writer")
+        for causes in ([], [dict(key=" ", kind="proof")], [dict(key="backup", kind="typo")],
+                       b["causes"] * 2):
+            with self.assertRaises(ValueError):
+                local.fresh_verdict(json.dumps(dict(b, causes=causes, gaps=b["gaps"] * max(1, len(causes)))))
+        local.check_progress([a, b, c])
+        local.check_progress([a, dict(causes=[], gaps=[]), a])
+        for middle in (a, b):
+            with self.assertRaisesRegex(ValueError, "wrong-copy"):
+                local.check_progress([a, middle, dict(a, gaps=["[P1] reworded finding"])])
+
+    def test_progress_repairs_and_hard_stop(self):
+        rev = gate.revision(self.data)
+        folder = local.REVIEW_STATE / local.REPO / str(self.pr)
+        folder.mkdir(parents=True)
+        self.previous_status = {}
+        patches = patch.object(local, "patch_changes", side_effect=lambda _, r: r["head"])
+        patches.start()
+        self.addCleanup(patches.stop)
+        for n in range(1, 9):
+            old = str(n) * 40
+            failed = dict(context=gate.context(self.pr, "review"), owner=1, state="failure")
+            self.previous_status[old] = [failed, dict(failed, id=n, state="pending")]
+            record = dict(rev, head=old, round=n, attempt=n, approved=False, gaps=["[P1] missing"],
+                          causes=[dict(key=f"path-{n}", kind="proof")], analysis=f"Checked {n}")
+            if n >= 6:
+                record["progress_repair"] = True
+            if n >= 4:
+                record["owner_follow_up"] = "Verify previous repair"
+            path = folder / f"round-{n}.json"
+            local.save_round(path, record)
+            if n < 5:
+                continue
+            packet = self.work / f"follow-{n}"
+            opts = ("--owner-follow-up", "--reason", "Verify repair", "--packet", str(packet))
+            if n == 8:
+                with self.assertRaisesRegex(ValueError, "No further"):
+                    self.command("plan", *opts)
+                break
+            local.save_round(path, dict(record, causes=[dict(key=f"path-{n-2}", kind="proof")]))
+            with self.assertRaisesRegex(ValueError, "recurring"):
+                self.command("plan", *opts)
+            local.save_round(path, record)
+            with patch.object(local, "patch_changes", return_value=b"unchanged"), self.assertRaisesRegex(ValueError, "changed PR diff"):
+                self.command("plan", *opts)
+            self.previous_status[old][1]["id"] += 1
+            with self.assertRaisesRegex(ValueError, "failed owner"):
+                self.command("plan", *opts)
+            self.previous_status[old][1]["id"] = n
+            earlier = self.previous_status["3" * 40][1]
+            earlier["id"] = 97
+            with self.assertRaisesRegex(ValueError, "failed owner"):
+                self.command("plan", *opts)
+            earlier["id"] = 3
+            for tracked in range(6, n + 1):
+                source = folder / f"round-{tracked}.json"
+                original = json.loads(source.read_text())
+                missing = dict(original)
+                del missing["progress_repair"]
+                local.save_round(source, missing)
+                with patch.object(local, "review") as model, self.assertRaisesRegex(ValueError, "Missing tracked"):
+                    self.command("review", *opts)
+                model.assert_not_called()
+                self.assertFalse(self.status)
+                self.assertFalse(packet.exists())
+                self.assertFalse((folder / f"round-{n+1}.json").exists())
+                local.save_round(source, original)
+            self.command("plan", *opts)
+            self.assertIn("Checked 1", packet.read_text())
+            self.assertIn(f"Checked {n}", packet.read_text())
+            self.assertIn(f"round {n+1}", packet.read_text())
+            if n == 5:
+                code_path = local.REVIEW_STATE.parent / "flow/pilot.json"
+                code_path.parent.mkdir()
+                events = [dict(rev, kind="code", round=i, head=str(i)*40, result="blocked",
+                               causes=[dict(kind="defect", key="lost-row")]) for i in range(3, 6)]
+                code_path.write_text(json.dumps({str(self.pr): dict(events=events)}))
+                with self.assertRaisesRegex(ValueError, "lost-row"):
+                    self.command("review", *opts)
+                code_path.unlink()
+            verdict = dict(head=self.head, approved=True, analysis="Resolved", gaps=[], causes=[], notes=[],
+                           coverage=[dict(case="folders/add", observation="Row visible"),
+                                     dict(case="@release/folders", observation="Optimized build")])
+            superseded = earlier if n == 6 else self.previous_status[old][1]
+            def decide(*args, **kwargs):
+                if n in (5, 6):
+                    superseded["id"] += 1
+                return verdict
+            with patch.object(local, "review", side_effect=decide):
+                if n in (5, 6):
+                    with self.assertRaisesRegex(ValueError, "failed owner"):
+                        self.command("review", *opts)
+                    self.assertEqual(self.status[0]["state"], "failure")
+                    superseded["id"] -= 1
+                else:
+                    self.command("review", *opts)
+                    self.assertEqual(self.status[0]["state"], "success")
+            saved = json.loads((folder / f"round-{n+1}.json").read_text())
+            self.assertTrue(saved["progress_repair"])
+            self.assertEqual(saved["coverage"], verdict["coverage"])
+            self.status.clear()
+
+    def test_changed_intent_keeps_budget_but_not_old_findings(self):
+        with local.review_history(self.pr) as (directory, _):
+            old = dict(gate.revision(self.data), round=1, approved=False, attempt=6,
+                       analysis="Prior evidence", gaps=["[P1] old finding"])
+            local.save_round(directory / "round-1.json", old)
+        self.data["title"] = "New purpose"
+        explicit = self.work / "explicit"
+        prev = self.work / "previous"
+        prev.write_text(json.dumps(dict(approved=False, gaps=old["gaps"])))
+        with patch.object(local, "review") as model, self.assertRaisesRegex(ValueError, "changed goal"):
+            self.command("plan", "--packet", str(explicit), "--round", "2", "--previous-verdict", str(prev))
+        model.assert_not_called()
+        self.assertFalse(self.status)
+        self.assertFalse(explicit.exists())
+        self.render = Mock(return_value="Full review")
+        packet = self.work / "different"
+        self.command("plan", "--packet", str(packet))
+        self.assertEqual(self.render.call_args.kwargs, dict(review_round=1, prior_gaps=()))
+        self.assertEqual(packet.read_text(), "Full review")
+        self.assertEqual(json.loads((directory / "round-1.json").read_text()), old)
 
     def test_owner_follow_up_requires_three_decisions_without_terminal(self):
         with local.review_history(self.pr) as (directory, _):
@@ -1015,11 +1151,11 @@ class Commands(unittest.TestCase):
         with local.review_history(self.pr) as (directory, _):
             for n in range(1, 4):
                 local.save_round(directory / f"round-{n}.json",
-                                 dict(round=n, head=str(n)*40, attempt=n, approved=False, gaps=["path"]))
+                                 dict(gate.revision(self.data), round=n, head=str(n)*40, attempt=n, approved=False, gaps=["path"]))
         path = directory / "round-4.json"
         failed = dict(context=gate.context(self.pr, "review"), id=8, state="failure", owner=1)
         pending = dict(failed, id=7, state="pending")
-        self.previous_status = {old: [failed, pending]}
+        self.previous_status = {old: [failed, pending], "3"*40: [failed, dict(pending, id=3)]}
         packet = self.work / "repair"
         opts = ("--owner-follow-up", "--reason", "Check repaired path", "--packet", str(packet))
         for change in (dict(approved=True), dict(pending=True), dict(owner_follow_up=" "),
@@ -1236,7 +1372,7 @@ class Commands(unittest.TestCase):
 
         def reject(command, **kwargs):
             command[command.index("--output-last-message") + 1].write_text(json.dumps(dict(
-                head=self.head, approved=False, analysis="Missing case", gaps=["[P1] missing"], notes=[], coverage=[])))
+                head=self.head, approved=False, analysis="Missing case", gaps=["[P1] missing"], causes=[dict(key="missing", kind="proof")], notes=[], coverage=[])))
 
         save = local.save_round
 
@@ -1260,6 +1396,63 @@ class Commands(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Interrupted review"):
             self.command("review", "--packet", str(packet))
         self.assertFalse(self.status)
+
+    def test_newer_handoff_after_local_decision_replays_identical_packet(self):
+        prior = dict(gate.revision(self.data), approved=False, gaps=["[P1] missing proof"])
+        with local.review_history(self.pr) as (folder, _):
+            local.save_round(folder / "round-1.json", dict(prior, round=1, attempt=5, analysis="First decision"))
+        imported = dict(prior, head="a"*40, causes=[dict(key="missing-backup", kind="proof")])
+        previous = self.work / "second"
+        previous.write_text(json.dumps(imported))
+        packet = self.work / "third"
+        opts = ("--round", "3", "--previous-verdict", str(previous), "--packet", str(packet))
+        self.command("plan", *opts)
+        self.assertIn("First decision", packet.read_text())
+        self.assertIn(gate.json_text(imported["causes"]), packet.read_text())
+        with patch.object(local, "review", side_effect=TimeoutError) as model, self.assertRaises(TimeoutError):
+            self.command("review", *opts)
+        self.assertEqual(model.call_args.args[1], packet.read_text())
+        with local.review_history(self.pr) as (_, saved):
+            self.assertEqual(saved["round"], 2)
+            self.assertEqual(saved["causes"], imported["causes"])
+            self.assertNotIn("attempt", saved)
+        retry = self.work / "retry"
+        self.command("plan", "--packet", str(retry))
+        self.assertEqual(packet.read_bytes(), retry.read_bytes())
+        self.data["title"] = "New goal"
+        changed = self.work / "changed"
+        self.command("plan", "--packet", str(changed))
+        self.assertNotIn("missing-backup", changed.read_text())
+        self.assertNotIn("First decision", changed.read_text())
+
+    def test_interrupted_handoff_binds_the_goal_and_carries_causes(self):
+        self.render = lambda goal, *_, **kw: gate.json_text(kw)
+        prev = self.work / "prior"
+        rejected = dict(gate.revision(self.data), approved=False, gaps=["[P1] old proof"],
+                        causes=[dict(key="backup", kind="proof")])
+        packet = self.work / "second"
+        opts = ("--round", "2", "--previous-verdict", str(prev), "--packet", str(packet))
+        for change in (dict(target="next"), dict(intent="other"), dict(causes=[])):
+            prev.write_text(json.dumps(dict(rejected, **change)))
+            with self.assertRaises(ValueError):
+                self.command("plan", *opts)
+            self.assertFalse(packet.exists())
+        prev.write_text(json.dumps(rejected))
+        self.command("plan", *opts)
+        self.assertIn("backup", packet.read_text())
+        with patch.object(local, "review", side_effect=TimeoutError), self.assertRaises(TimeoutError):
+            self.command("review", *opts)
+        with local.review_history(self.pr) as (_, last):
+            self.assertEqual(last["intent"], rejected["intent"])
+            self.assertEqual(last["causes"], rejected["causes"])
+            self.assertNotIn("attempt", last)
+        retry = self.work / "retry"
+        self.command("plan", "--packet", str(retry))
+        self.assertEqual(packet.read_bytes(), retry.read_bytes())
+        self.data["title"] = "Changed goal"
+        changed = self.work / "changed"
+        self.command("plan", "--packet", str(changed))
+        self.assertEqual(json.loads(changed.read_text()), dict(review_round=1, prior_gaps=[]))
 
     def test_retry_preserves_imported_round_and_rejects_empty_findings(self):
         self.render = lambda goal, *_, **kw: gate.json_text(kw)
@@ -1309,7 +1502,7 @@ class Commands(unittest.TestCase):
         packet = self.work / "packet"
         self.command("plan", "--packet", str(packet))
         raw = json.dumps(dict(head=self.head, approved=False, analysis="Missing case",
-                              gaps=["[P1] missing observation"], notes=[], coverage=[]))
+                              gaps=["[P1] missing observation"], causes=[dict(key="missing-observation", kind="proof")], notes=[], coverage=[]))
         destination = self.work / "packet.1.review.json"
 
         def replace(command, **kwargs):
@@ -1403,7 +1596,7 @@ class Commands(unittest.TestCase):
         p1 = self.work / "r1-packet"
         self.command("plan", "--packet", str(p1))
         r1_verdict = json.dumps(dict(head=self.head, approved=False, analysis="Missing case",
-                                     gaps=["[P1] missing resume assertion"], notes=["[P2] extra spelling"], coverage=[]))
+                                     gaps=["[P1] missing resume assertion"], causes=[dict(key="resume", kind="proof")], notes=["[P2] extra spelling"], coverage=[]))
         r2_verdict = json.dumps(dict(head=self.head, approved=True, analysis="Fixed", gaps=[],
                                      notes=["[P2] Optional extra check"],
                                      coverage=[dict(case="folders/add", observation="Row appears"),

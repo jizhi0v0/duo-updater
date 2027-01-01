@@ -1530,6 +1530,7 @@ cp Generated/name "$1/Acceptance"
             result = command[command.index("--output-last-message") + 1]
             result.write_text(json.dumps(dict(head=head, approved=approved, analysis="Reviewed protocol.",
                                               gaps=[] if approved else ["[P1] missing path"], notes=[],
+                                              causes=[] if approved else [dict(key="path", kind="proof")],
                                               coverage=[dict(case="@policy/" + name, observation="checked " + name)
                                                         for name in ("selection", "allow", "block", "freshness", "cleanup")])))
 
@@ -2194,6 +2195,42 @@ class FollowUpReviewRounds(unittest.TestCase):
             self.assertFalse(local.same_inputs(after, ci.sha), name)
             ci = after
 
+    def test_sixth_repair_needs_a_change_since_latest_rejection(self):
+        path = "App/Sources/Demo.swift"
+        data = dict(state="open", title="Demo", body="## Intent\nPreserve selection.",
+                    base=dict(ref="main", sha=self.base, repo={"owner": {"id": 1}}), head={})
+        directory = local.REVIEW_STATE / local.REPO / str(PR)
+        directory.mkdir(parents=True)
+        history = {}
+        for i in range(1, 6):
+            self.write(path, f"change {i}")
+            head = data["head"]["sha"] = self.commit()
+            failed = dict(owner=1, state="failure", context=gate.context(PR, "review"))
+            history[head] = [failed, dict(failed, state="pending", id=i)]
+            record = dict(gate.revision(data), round=i, attempt=i, approved=False,
+                          gaps=["[P1] missing proof"], causes=[dict(key=f"cause-{i}", kind="proof")])
+            if i >= 4:
+                record["owner_follow_up"] = "Repair"
+            local.save_round(directory / f"round-{i}.json", record)
+        self.git("commit", "--allow-empty", "-qm", "Same patch")
+        data["head"]["sha"] = self.git("rev-parse", "HEAD")
+        packet = self.root / ".git/sixth"
+        with patch("sys.argv", ["acceptance", "plan", "--pr", str(PR), "--owner-follow-up",
+                                "--reason", "Check new repair", "--packet", str(packet)]), \
+                patch.object(local, "ROOT", self.root), patch.object(gate, "request", return_value=(data, [path])), \
+                patch.object(gate, "statuses", side_effect=lambda _, sha: history[sha]), patch("builtins.print"), \
+                patch.object(local, "review") as model, patch.object(local, "publish") as publish:
+            with self.assertRaisesRegex(ValueError, "changed PR diff"):
+                local.main()
+            self.assertFalse(packet.exists())
+            self.write(path, "real repair")
+            data["head"]["sha"] = self.commit()
+            local.main()
+            self.assertIn("+real repair", packet.read_text())
+            self.assertIn("cause-5", packet.read_text())
+            model.assert_not_called()
+            publish.assert_not_called()
+
     def test_sync_approval(self):
         self.sync_comparison(True)
 
@@ -2212,7 +2249,16 @@ class FollowUpReviewRounds(unittest.TestCase):
     def test_sync_repair_round_seven(self):
         self.sync_comparison(False, start=5)
 
-    def sync_comparison(self, approve, repair="approve", start=3):
+    def test_sync_after_disputed_repair(self):
+        self.sync_comparison(False, "reject", 5, "approve")
+
+    def test_disputed_sync_is_terminal(self):
+        self.sync_comparison(False, "reject", 3, "reject")
+
+    def test_disputed_sync_rechecks_publication(self):
+        self.sync_comparison(False, "reject", 4, "supersede")
+
+    def sync_comparison(self, approve, repair="approve", start=3, dispute=None):
         path = "App/Sources/Demo.swift"
         self.write(path, "v2")
         guide = "docs/demo.md"
@@ -2225,7 +2271,8 @@ class FollowUpReviewRounds(unittest.TestCase):
         directory = local.REVIEW_STATE / local.REPO / str(PR)
         directory.mkdir(parents=True)
         source = directory / f"round-{start}.json"
-        record = dict(first, round=start, attempt=9, approved=True, gaps=[])
+        record = dict(first, round=start, attempt=9, approved=True, gaps=[], causes=[],
+                      analysis="Old trigger verified", coverage=[dict(case="demo/ok", observation="Old row")])
         local.save_round(source, record)
         original = source.read_bytes()
         success = dict(context=gate.context(PR, "review"), owner=1, state="success",
@@ -2289,6 +2336,10 @@ class FollowUpReviewRounds(unittest.TestCase):
         source.write_bytes(original)
         command("plan")
         text = packet.read_text()
+        self.assertIn("Old trigger verified", text)
+        self.assertIn("Old row", text)
+        self.assertIn("Changed base paths", text)
+        self.assertIn("Changed head paths", text)
         self.assertIn("swiftc -O -whole-module-optimization", text)
         self.assertIn("+v2", text)
         original_check = local.check_sync_status
@@ -2416,6 +2467,140 @@ class FollowUpReviewRounds(unittest.TestCase):
         self.assertTrue(result["sync_repair"])
         self.assertEqual(result["approved"], repair != "reject")
         packet.unlink()
+        if dispute:
+            old = directory / f"round-{start+2}.json"
+            original_repair = old.read_bytes()
+            next_round = directory / f"round-{start+3}.json"
+
+            def override():
+                verdict_file = self.root / ".git/rejected.json"
+                verdict_file.write_text(json.dumps(dict(verdict, head=data["head"]["sha"])))
+                command("approve-override", "--verdict=" + str(verdict_file))
+
+            override()
+            first = dict(first, **gate.revision(data))
+            stamp = gate.override_stamp(local.REPO, PR, first)
+            self.assertEqual([s["state"] for s in posted], ["success", "pending", "failure", "pending"])
+            self.assertEqual(posted[0]["description"], stamp)
+            self.assertEqual(old.read_bytes(), original_repair)
+            prior[:] = posted
+            posted.clear()
+            self.git("switch", "-q", "--detach", data["base"]["sha"])
+            self.write("upstream", "new base")
+            data["base"]["sha"] = self.commit()
+            self.git("switch", "-q", "--detach", first["head"])
+            self.git("merge", "-q", "--no-edit", data["base"]["sha"])
+            synced = data["head"]["sha"] = self.git("rev-parse", "HEAD")
+
+            def deny(reason):
+                with self.assertRaisesRegex(ValueError, reason):
+                    command("plan")
+                self.assertFalse(packet.exists())
+                self.assertFalse(next_round.exists())
+                self.assertFalse(posted)
+
+            self.write(guide, "changed patch")
+            data["head"]["sha"] = self.commit()
+            deny("changes differ")
+            self.git("switch", "-q", "--detach", synced)
+            data["head"]["sha"] = synced
+            data["title"] += " changed"
+            deny("prior independent")
+            data["title"] = "Demo"
+            data["base"]["ref"] = "other"
+            deny("prior independent")
+            data["base"]["ref"] = "main"
+            for index in range(4):
+                for change in [dict(owner=2), dict(state="error")]:
+                    saved_status = prior[index]
+                    prior[index] = dict(saved_status, **change)
+                    deny("matching owner override")
+                    prior[index] = saved_status
+            prior[3]["id"] += 1
+            deny("matching owner override")
+            prior[3]["id"] -= 1
+            prior[0]["description"] = gate.review_stamp(local.REPO, PR, first)
+            deny("matching owner override")
+            prior[0]["description"] = stamp
+            prior[0]["description"] = gate.override_stamp(local.REPO, PR, dict(first, intent="different"))
+            deny("matching owner override")
+            prior[0]["description"] = gate.override_stamp(local.REPO, PR, dict(first, split=True))
+            real_plan = gate.plan
+            with patch.object(gate, "plan") as get_plan:
+                def split_source(base, head, files):
+                    value = real_plan(base, head, files)
+                    if head.sha == first["head"]:
+                        value["split"] = True
+                    return value
+                get_plan.side_effect = split_source
+                deny("matching owner override")
+            prior[0]["description"] = stamp
+            command("plan")
+            text = packet.read_text()
+            self.assertIn(gaps[0], text)
+            self.assertIn("No previous approval applies", text)
+            self.assertIn("+fixed", text)
+            self.assertIn("swiftc -O -whole-module-optimization", text)
+            self.assertFalse(posted)
+            prior.insert(0, dict(pending, id=44))
+            with patch.object(local, "review") as reviewer, self.assertRaisesRegex(ValueError, "matching owner override"):
+                command("review")
+            reviewer.assert_not_called()
+            self.assertFalse(posted)
+            self.assertFalse(next_round.exists())
+            prior.pop(0)
+
+            def reassess(*args, **kwargs):
+                if dispute == "supersede":
+                    prior.insert(0, dict(pending, id=55))
+                return dict(verdict, head=synced, approved=dispute != "reject",
+                            gaps=gaps if dispute == "reject" else [])
+
+            with patch.object(local, "review", side_effect=reassess) as reviewer:
+                if dispute == "approve":
+                    command("review")
+                    expected = gate.review_stamp(local.REPO, PR, dict(first, **gate.revision(data)))
+                    self.assertEqual(posted[0]["description"], expected)
+                else:
+                    error = "matching owner override" if dispute == "supersede" else "did not approve"
+                    with self.assertRaisesRegex(ValueError, error):
+                        command("review")
+            reviewer.assert_called_once()
+            self.assertEqual(reviewer.call_args.args[1], text)
+            self.assertEqual([e["state"] for e in posted], ["success" if dispute == "approve" else "failure", "pending"])
+            self.assertEqual(old.read_bytes(), original_repair)
+            decision = json.loads(next_round.read_bytes())
+            self.assertTrue(decision["override_sync"] and decision["owner_sync"])
+            self.assertEqual(decision["approved"], dispute != "reject")
+            packet.unlink()
+            if dispute == "reject":
+                before_status = json.dumps(posted)
+                before_history = {p.name: p.read_bytes() for p in directory.glob("round-*.json")}
+                with self.assertRaisesRegex(ValueError, "cannot be overridden"):
+                    override()
+                self.assertEqual(json.dumps(posted), before_status)
+                self.assertEqual({p.name: p.read_bytes() for p in directory.glob("round-*.json")}, before_history)
+            if dispute == "approve":
+                first = dict(first, **gate.revision(data))
+                prior[:] = posted
+                posted.clear()
+                self.git("switch", "-q", "--detach", data["base"]["sha"])
+                self.write("upstream", "advance after final decision")
+                data["base"]["sha"] = self.commit()
+                self.git("switch", "-q", "--detach", first["head"])
+                self.git("merge", "-q", "--no-edit", data["base"]["sha"])
+                data["head"]["sha"] = self.git("rev-parse", "HEAD")
+                with self.assertRaisesRegex(ValueError, "cannot be revalidated"):
+                    command("plan", "--revalidate")
+                self.assertFalse(packet.exists())
+                self.assertFalse(posted)
+            self.write(path, "another repair")
+            data["head"]["sha"] = self.commit()
+            for option in (mode, "--owner-sync", "--owner-follow-up"):
+                with self.assertRaisesRegex(ValueError, "rejected synchronization|has been used|prior independent|budget"):
+                    command("plan", option)
+            self.assertEqual(len(posted), 0 if dispute == "approve" else 2)
+            return
         if repair == "approve" and start == 3:
             # An ordinary approval in round five would authorize a sixth
             # round here. Only the recorded repair makes this ineligible.
@@ -2681,7 +2866,7 @@ class FollowUpReviewRounds(unittest.TestCase):
         self.assertIn("missing error path", p2)
         p3 = local.packet("Check demo", p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]),
                           review_round=3, prior_gaps=("missing error path",))
-        self.assertIn("Final follow-up round 3 of 3", p3)
+        self.assertIn("Focused follow-up", p3)
         self.assertIn("block ONLY on unresolved prior gaps or regressions introduced by the latest fix", p3)
         self.assertIn("missing error path", p3)
         for rendered in (p1, p2, p3, missing):
@@ -2740,7 +2925,7 @@ class FollowUpReviewRounds(unittest.TestCase):
                                         "--previous-verdict", str(prev), "--packet", str(pkt)]):
                     local.main()
             self.assertEqual(len(seen), 1)
-            self.assertIn("Final follow-up round 3 of 3", seen[0])
+            self.assertIn("Focused follow-up", seen[0])
             self.assertIn("missing error path", seen[0])
             self.assertIn(head_b, seen[0])
             self.assertIn("report these in notes, NOT gaps, and do not reject for them", seen[0])

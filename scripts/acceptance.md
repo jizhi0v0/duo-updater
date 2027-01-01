@@ -185,7 +185,7 @@ gaps and a complete checklist. Notes alone need no repair or owner decision.
 A malformed new result cannot authorize a merge. Existing unlabelled
 blocking gaps remain blocking when carried into a follow-up.
 
-Automatic review is capped at 3 rounds. For follow-up rounds after a
+Start with up to three regular rounds. For follow-up rounds after a
 rejection the next packet uses locally recorded gaps and advances the round
 automatically. To carry an earlier decision into a new environment, pass
 `--round 2` (or `--round 3`) and `--previous-verdict` to both
@@ -290,7 +290,7 @@ Where scope history is missing, also pass the applicable
 previous verdict to the trusted supervisor as described above.
 
 ```sh
-python3 "$flow" log --pr "$PR" code --round 1 --result blocked --note "Refresh loses the selected row"
+python3 "$flow" log --pr "$PR" code --round 1 --result blocked --cause defect lost-selection --note "Refresh loses the selected row"
 python3 "$flow" pause --pr "$PR"
 ```
 
@@ -310,6 +310,31 @@ Tool failures with no verdict, pure test retries and revalidation do not
 spend a round. A logged verdict can raise the supervisor's minimum
 round but cannot approve scope. Review the whole change on the first
 scope assessment, even when another reviewer has spent a round.
+
+### Follow-up context
+
+Keep the PR ledger private. On blocked code or preflight decisions use
+one `--cause proof KEY` or `--cause defect KEY` per root cause. Use a
+stable lower-case hyphenated key. Include the trigger, user consequence,
+fix or rebuttal and evidence in the note. Reuse the key if the wording
+changes. Include closed causes in subsequent notes with their disposition.
+
+After requeueing, export `python3 "$flow" context --pr "$PR"` to a private
+file. Check the goal, head, base, historical notes, evidence and delta.
+Sanitize the export before sharing it. Attach the same inspected file to
+both independent code reviews alongside the current full diff and required
+callers. Use packet mode for both when complete, or explicitly include it
+in the repository review prompt. Never send one reviewer's current verdict
+to the other. If the original commit is unavailable, reconstruct the
+comparison from verified history before relying on an incremental review.
+
+For a changed base inspect both comparisons, including dependencies outside
+the file overlap. Exercise each PR's preserved behavior in combination.
+For example, after merging filter and selection changes, refresh while
+filtered and clear the filter. Check the selected identity, not the count.
+Classify new findings as an interaction or a previously missed risk and
+show the evidence. The supervisor keeps previous findings, decisions and
+the latest checklist observations as context, never as current approval.
 
 After three regular rounds, the agent can run a focused independent
 review of specific repaired findings. The
@@ -334,16 +359,20 @@ Use a sanitized scope because it enters the reviewer packet. The agent
 checks the diff and exact packet. Review runs without a terminal.
 The supervisor retains the new decision as round 4.
 
-If round 4 rejects the change, use the same options with a fresh packet
-for one final repair review (round 5). Keep the target, title and intent
-unchanged. Use a repaired head different from all previous decisions.
-Keep the complete local history for all four rounds. The latest GitHub
-review on the fourth head must still be the matching failed owner attempt.
-Limit the review to the recorded gaps and regressions from the fix.
+For later rejections keep using the same options on each new repaired
+head with a fresh packet, unchanged goal and complete local chain. The
+latest failed owner attempts must still match when publishing. Log code
+against the matching completed scope round. Only decisions with tracked
+causes can open repairs past round five. Legacy history cannot invent
+cause keys. Limit the work to confirmed blockers and repair regressions.
 
-After a completed owner scope decision, the pilot accepts a matching
-`log --pr "$PR" code --round 4` or `--round 5` with the actual result and
-note for that comparison. This records independent code review only.
+Pause the affected PR for independent diagnosis if a cause survives two
+fixes or returns after a different blocking cause (A/B/A). Apply the same
+rule to code reviews. Do not restart the counter. Eight shared decisions
+are the outer cost budget, never a target or a waiver. Stop earlier when
+verified. Briefly report what was observed, what is still unproven and the
+recommended next action. Ask only for decisions the agent cannot make.
+
 After an independent approval in rounds 3–5, if the target is `main` and it advances and
 the complete PR diff stays identical, the agent runs one fresh
 assessment with `--owner-sync --reason "$SCOPE" --packet "$work/sync"`
@@ -361,6 +390,15 @@ review. Inspect the packet before review. The
 latest failed owner attempt must still match at publication. Review only
 the recorded gaps and repair regressions. The decision consumes the option
 even on rejection. Log matching code after the decision (round 5, 6 or 7).
+If the owner explicitly overrode a rejected sync repair and main then
+advanced, use `--owner-sync` for one fresh independent assessment (round
+6, 7 or 8). Keep the same title, intent and exact PR patch. The latest
+owner override must match the prior plan and immediately follow the
+recorded failed attempt through publication. Split scopes are ineligible.
+The packet includes the dispute and prior gaps. No approval transfers.
+The decision is final. It cannot be overridden or used for revalidation.
+Log code for that same round.
+
 All CI, code review and applicable machine evidence
 remain required for the current comparison.
 

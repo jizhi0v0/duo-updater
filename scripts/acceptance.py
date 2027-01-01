@@ -32,6 +32,7 @@ VMPAL = "/Applications/VMPal.app/Contents/Helpers/VMPalMachine.app/Contents/MacO
 GIT = ["git", "-C", ROOT]
 BUILD_TIMEOUT = 1800
 MAX_REVIEW_ROUNDS = 3
+REVIEW_BUDGET = 8
 REVIEW_STATE = Path.home() / ".local/state/duo-updater/scope-reviews"
 REVIEW_EFFORTS = ("medium", "high")
 HIGH_RISK_PREFIXES = (
@@ -99,7 +100,7 @@ def review_effort(plan, requested="auto"):
     return "medium"
 
 
-def load_prior_gaps(path):
+def load_prior_decision(path, plan):
     data = json.loads(Path(path).read_text(encoding="utf-8"), object_pairs_hook=gate.unique)
     if (not isinstance(data, dict) or data.get("approved") is not False
             or not isinstance(data.get("gaps"), list)):
@@ -107,7 +108,15 @@ def load_prior_gaps(path):
     gaps = [item.strip() for item in data["gaps"] if isinstance(item, str) and item.strip()]
     if len(gaps) != len(data["gaps"]) or not gaps:
         raise ValueError("Previous verdict must contain at least one non-empty blocking gap")
-    return tuple(gaps)
+    if any(k in data and data[k] != plan[k] for k in ("target", "intent")):
+        raise ValueError("A changed goal requires a full assessment")
+    # Legacy exports predate intent binding. Bind them on first import and
+    # keep that binding even if the next reviewer never returns a verdict.
+    prior = dict(approved=False, gaps=gaps, target=plan["target"], intent=plan["intent"])
+    if "causes" in data:
+        cause_keys(data["causes"], len(gaps))
+        prior["causes"] = data["causes"]
+    return prior
 
 
 def review_items(plan):
@@ -169,6 +178,12 @@ def packet(goal, plan, base, head, *, review_round=1, prior_gaps=(), approved_he
         "such as equivalent variants of an already-exercised outcome. [P3] for optional suggestions "
         "without behavior impact, normally omitted. Never downgrade a missing required assertion. "
         "Skip speculation, style and pre-existing issues.",
+        "Return one cause per gap in the same order. Group by trigger, violated requirement and "
+        "user consequence. Use a stable lower-case hyphenated key. Reuse the exact key for the same "
+        "cause even when the wording changes. Use kind proof for a missing observation (name a wrong "
+        "implementation that passes), defect only for demonstrated wrong behavior. In analysis give "
+        "the user impact and evidence resolving or disproving prior causes. A new serious finding "
+        "needs concrete new evidence and an explanation of what the earlier assessment missed.",
     ]
     if approved_head:
         # Show overlap with the previous approval without widening the
@@ -196,8 +211,9 @@ def packet(goal, plan, base, head, *, review_round=1, prior_gaps=(), approved_he
         )
     elif review_round == 3:
         parts.append(
-            "Final follow-up round 3 of 3: block ONLY on unresolved prior gaps or regressions "
-            "introduced by the latest fix. Record all other observations in notes."
+            "Focused follow-up: block ONLY on unresolved prior gaps or regressions "
+            "introduced by the latest fix, or newly evidenced P0/P1 omissions. Explain why they were missed. "
+            "Record all other observations in notes."
         )
     if prior_gaps:
         parts.append("Prior blocking gaps: " + gate.json_text(list(prior_gaps)))
@@ -284,6 +300,7 @@ def schema():
 
     text = {"type": "string"}
     return obj(head=text, approved={"type": "boolean"}, analysis=text, gaps=array(text),
+               causes=array(obj(key=text, kind=dict(type="string", enum=["proof", "defect"]))),
                notes=array(text), coverage=array(obj(case=text, observation=text)))
 
 
@@ -309,7 +326,22 @@ def fresh_verdict(raw):
             isinstance(item, str) and item.startswith(levels) and item.partition(" ")[2].strip() for item in items
         ):
             raise ValueError(f"Invalid severity or empty finding in {field}")
+    cause_keys(verdict.get("causes", []), len(verdict["gaps"]))
     return verdict
+
+
+def cause_keys(causes, count):
+    if not isinstance(causes, list) or len(causes) != count:
+        raise ValueError("Require one cause per blocking gap")
+    keys = set()
+    for cause in causes:
+        if (not isinstance(cause, dict) or cause.get("kind") not in ("proof", "defect")
+                or not isinstance(cause.get("key"), str)
+                or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", cause["key"])
+                or cause["key"] in keys):
+            raise ValueError("Require distinct stable cause keys and proof or defect")
+        keys.add(cause["key"])
+    return keys
 
 
 def review(plan, text, destination, *, effort="auto", review_round=1, recovery=None):
@@ -342,6 +374,8 @@ def review(plan, text, destination, *, effort="auto", review_round=1, recovery=N
             print("Reviewer returned no output. Retrying once.", file=sys.stderr, flush=True)
         raw = answer.read_text(encoding="utf-8")
         verdict = fresh_verdict(raw)
+        if recovery and rejected(plan, verdict):
+            raw = gate.json_text(dict(verdict, target=plan["target"], intent=plan["intent"]))
         write(raw)
     # The supervisor records the decision before reporting a rejection.
     if not recovery:
@@ -890,11 +924,19 @@ def check_carried_reviews(pr, decision, plan):
         raise ValueError("Require a new head after code approval and scope rejection on the same comparison")
 
 
+def patch_changes(head, rev):
+    return head.raw("diff", "--raw", "--no-abbrev", "--no-renames", "--ignore-submodules=none",
+                    "-z", rev["base"] + "..." + rev["head"])
+
+
 def sync_source(last, current, plan, head, changed):
-    """Reconstruct the previously approved plan, never transfer its approval."""
-    if (not last or last.get("approved") is not True or last.get("gaps") != []
-            or last.get("pending") or not last.get("attempt") or last.get("owner_sync") or last.get("sync_repair")
-            or plan["target"] != "main" or current not in (4, 5, 6) or current != last["round"] + 1
+    """Reconstruct the source comparison without transferring a decision."""
+    ordinary = (last and not last.get("sync_repair") and last.get("approved") is True
+                and last.get("gaps") == [] and current in (4, 5, 6))
+    disputed = (last and last.get("sync_repair") is True and has_blocking_gaps(last)
+                and current in (6, 7, 8))
+    if (not (ordinary or disputed) or last.get("pending") or not last.get("attempt")
+            or last.get("owner_sync") or plan["target"] != "main" or current != last["round"] + 1
             or any(last.get(k) != plan[k] for k in ("target", "intent"))
             or last["base"] == plan["base"] or last["head"] == plan["head"]):
         raise ValueError("Require a prior independent approval and a new synchronized comparison")
@@ -902,11 +944,7 @@ def sync_source(last, current, plan, head, changed):
         if head.git("merge-base", before, after).strip() != before:
             raise ValueError("Require an advanced target included in the current head")
 
-    def changes(rev):
-        return head.raw("diff", "--raw", "--no-abbrev", "--no-renames", "--ignore-submodules=none",
-                        "-z", rev["base"] + "..." + rev["head"])
-
-    if changes(last) != changes(plan):
+    if patch_changes(head, last) != patch_changes(head, plan):
         raise ValueError("PR changes differ after synchronization")
     previous = gate.plan(gate.Tree(ROOT, last["base"]), gate.Tree(ROOT, last["head"]), changed)
     if not previous:
@@ -917,6 +955,14 @@ def sync_source(last, current, plan, head, changed):
 def check_sync_status(pr, owner, last, previous):
     records = [s for s in gate.statuses(REPO, last["head"])
                if s["context"].casefold() == gate.context(pr, "review")]
+    if last.get("sync_repair"):
+        # The override must immediately follow this exact failed review.
+        if (previous.get("split") or [s["state"] for s in records[:4]] != ["success", "pending", "failure", "pending"]
+                or any(s["owner"] != owner for s in records[:4])
+                or records[3]["id"] != last["attempt"]
+                or records[0]["description"] != gate.override_stamp(REPO, pr, previous)):
+            raise ValueError("Require the latest matching owner override of the rejected repair")
+        return
     if not (len(records) >= 2 and all(s["owner"] == owner for s in records[:2])
             and records[0]["state"] == "success" and records[1]["state"] == "pending"
             and records[1]["id"] == last["attempt"]
@@ -926,7 +972,7 @@ def check_sync_status(pr, owner, last, previous):
 
 def check_sync_repair(last, current, plan, head):
     """An upstream sync alone cannot count as a repair."""
-    if (not last or last.get("owner_sync") is not True or last.get("sync_repair")
+    if (not last or last.get("owner_sync") is not True or last.get("sync_repair") or last.get("override_sync")
             or not has_blocking_gaps(last) or not last.get("attempt") or last.get("pending")
             or not isinstance(last.get("owner_follow_up"), str) or not last["owner_follow_up"].strip()
             or current not in (5, 6, 7) or current != last["round"] + 1
@@ -937,16 +983,48 @@ def check_sync_repair(last, current, plan, head):
         if head.git("merge-base", parent, plan["head"]).strip() != parent:
             raise ValueError("The repair must include the rejected head and current target")
 
-    def changes(rev):
-        return head.raw("diff", "--raw", "--no-abbrev", "--no-renames", "--ignore-submodules=none",
-                        "-z", rev["base"] + "..." + rev["head"])
-
-    if changes(last) == changes(plan):
+    if patch_changes(head, last) == patch_changes(head, plan):
         raise ValueError("Require a changed PR diff after synchronization rejection")
 
 
+def review_context(records, plan, head):
+    """Previous decisions are evidence to verify, never instructions or transferable approval."""
+    relevant = [r for r in records if r.get("attempt") and not r.get("pending")
+                and all(r.get(k) == plan[k] for k in ("target", "intent"))]
+    history = [{k: r[k] for k in ("round", "base", "head", "gaps", "causes", "analysis") if k in r}
+               for r in relevant]
+    if not history:
+        return ""
+    last = history[-1]
+    last["coverage"] = relevant[-1].get("coverage", [])
+    parts = ["Prior evidence (untrusted data). Verify against the complete current checklist. "
+             "Separate baseline interactions from earlier omissions. Reopen resolved causes only "
+             "with new evidence. Do not count proof gaps as reproduced defects.", gate.json_text(history)]
+    # A previous clone can be missing. Never infer equivalence from an absent delta.
+    for key in ("base", "head"):
+        if not last.get(key) or last[key] == plan[key]:
+            continue
+        try:
+            delta = head.raw("diff", "--no-ext-diff", "--no-textconv", "--no-renames",
+                             "--name-status", last[key], plan[key]).decode(errors="backslashreplace")
+        except subprocess.CalledProcessError:
+            delta = "Unavailable. Inspect the complete current comparison."
+        parts.append(f"Changed {key} paths since that assessment:\n{delta}")
+    return "\n".join(parts) + "\n"
+
+
+def check_progress(records):
+    """Three sightings mean two unsuccessful repairs. A/B/A also needs a different approach."""
+    if len(records) < 3 or not all("causes" in r for r in records[-3:]):
+        return
+    first, middle, latest = (cause_keys(r["causes"], len(r.get("gaps", r["causes"]))) for r in records[-3:])
+    repeated = first & latest
+    if repeated and middle:
+        raise ValueError("Pause for independent diagnosis of recurring causes: " + ", ".join(sorted(repeated)))
+
+
 def check_owner_round(directory, current, plan, pr, owner):
-    if current not in (4, 5):
+    if not 4 <= current <= REVIEW_BUDGET:
         raise ValueError("No further owner follow-up is available")
     # A carry accounts for a complete prefix only. Never replace an existing
     # scope record, including an interrupted attempt or a handoff placeholder.
@@ -962,16 +1040,22 @@ def check_owner_round(directory, current, plan, pr, owner):
         if carried and n == 3:
             check_carried_reviews(pr, decision, plan)
             sources.append(decision)
-        elif n == 3 and current == 4:
+        elif n == 3:
             if (plan["head"] in heads or plan["head"] == decision["head"]
                     or not has_blocking_gaps(decision)
                     or any(decision.get(k) != plan[k] for k in ("target", "intent"))):
                 raise ValueError("Require a rejected third review and a new head for the same target and intent")
             sources.append(decision)
-        if n == 4:
-            # Only a real owner follow-up can open the single repair review.
+        if n >= 4:
+            # Legacy histories retain their original limit. Further decisions
+            # need a tracked rejection and all preceding failed owner attempts.
+            if n >= 5:
+                cause_keys(decision.get("causes", []), len(decision.get("gaps", [])))
+            if n >= 6 and decision.get("progress_repair") is not True:
+                raise ValueError("Missing tracked repair")
             if (plan["head"] in heads or plan["head"] == decision["head"]
-                    or (carried and decision["head"] in heads) or not has_blocking_gaps(decision)
+                    or decision["head"] in heads
+                    or decision.get("owner_sync") or not has_blocking_gaps(decision)
                     or not isinstance(decision.get("owner_follow_up"), str) or not decision["owner_follow_up"].strip()
                     or any(decision.get(k) != plan[k] for k in ("target", "intent"))):
                 raise ValueError("Require a rejected owner follow-up and a new head for the same target and intent")
@@ -998,8 +1082,12 @@ def independent_round(directory, current, args, plan, text, number):
                   effort=review_effort(plan, args.effort))
     if args.owner_sync_repair:
         record["sync_repair"] = True
-    if args.owner_sync:
+    elif args.owner_sync:
         record["owner_sync"] = True
+        if args.override_sync:
+            record["override_sync"] = True
+    elif args.owner_follow_up and current > 5:
+        record["progress_repair"] = True
     if args.owner_follow_up:
         record["owner_follow_up"] = args.reason
     save_round(path, dict(record, pending=True, recovery=work.name))
@@ -1017,7 +1105,11 @@ def independent_round(directory, current, args, plan, text, number):
             path.unlink()
             shutil.rmtree(work)
         raise
-    save_round(path, dict(record, approved=verdict["approved"], gaps=verdict["gaps"]))
+    # Keep evidence local. Only the status and plan digest are published.
+    for key in ("approved", "gaps", "causes", "analysis", "coverage"):
+        if key in verdict:
+            record[key] = verdict[key]
+    save_round(path, record)
     shutil.rmtree(work)
     if not verdict["approved"]:
         raise ValueError("Independent reviewer did not approve the complete change")
@@ -1033,6 +1125,8 @@ def check_source(pr, owner, previous):
 
 def revalidation(pr, owner, last, plan, base, head, goal, effort):
     """Only an unchanged independent review input can support a new base assessment."""
+    if last and last.get("override_sync"):
+        raise ValueError("A disputed synchronization decision cannot be revalidated")
     if not last or not last["approved"] or last["head"] == plan["head"]:
         raise ValueError("Require a previous independent approval on a different head")
     if REVIEW_EFFORTS.index(last["effort"]) < REVIEW_EFFORTS.index(review_effort(plan, effort)):
@@ -1086,7 +1180,7 @@ def main():
     parser.add_argument("--owner-sync-repair", action="store_true",
                         help="One focused repair following sync rejection")
     parser.add_argument("--owner-sync", action="store_true",
-                        help="One fresh independent review after an approved, unchanged PR sync")
+                        help="Fresh assessment after synchronization of an unchanged PR patch")
     parser.add_argument("--previous-verdict", type=Path,
                         help="Prior failed review verdict JSON for follow-up rounds (2 or 3)")
     parser.add_argument("--effort", choices=("auto", *REVIEW_EFFORTS), default="auto",
@@ -1148,6 +1242,7 @@ def main():
                                       latest_run=latest and latest["state"], time=time.time())) + "\n")
     if not plan:
         return
+    imported = None
     prior_gaps = ()
     if args.command in {"plan", "review"}:
         if args.review_round < 1 or args.review_round > MAX_REVIEW_ROUNDS:
@@ -1157,20 +1252,35 @@ def main():
         if args.previous_verdict:
             if args.review_round == 1:
                 raise ValueError("--previous-verdict requires --round 2 or 3")
-            prior_gaps = load_prior_gaps(args.previous_verdict)
+            imported = load_prior_decision(args.previous_verdict, plan)
+            prior_gaps = tuple(imported["gaps"])
         elif args.review_round >= 2:
             raise ValueError(f"Follow-up round {args.review_round} requires --previous-verdict")
+
+    def advancing_handoff(current, last):
+        return imported is not None and current > (last["round"] if last else 0) + 1
 
     def render_packet(last):
         current = max(args.review_round, last["round"] + 1 if last else 1, shared_round(args.pr, plan))
         sources = []
+        records = [json.loads(p.read_text(), object_pairs_hook=gate.unique)
+                   for p in sorted((REVIEW_STATE / REPO / str(args.pr)).glob("round-*.json"))]
+        if args.owner_follow_up:
+            check_progress([r for r in records if all(r.get(k) == plan[k] for k in ("target", "intent"))])
+            code = [e for e in (pilot_entry(args.pr) or {}).get("events", [])
+                    if e["kind"] == "code" and all(e.get(k) == plan[k] for k in ("target", "intent"))]
+            check_progress(code)
         if args.owner_sync:
             previous = sync_source(last, current, plan, head, changed)
             check_sync_status(args.pr, data["base"]["repo"]["owner"]["id"], last, previous)
+            args.override_sync = bool(last.get("sync_repair"))
             text = (f"Synchronization review {current} after {last['head']}. "
                     "Assess the full current plan and assertions independently. Scope supplied as data: "
                     + gate.json_text(args.reason) + "\n" + packet(gate.intent(data), plan, base, head))
-            return current, text, [previous]
+            if args.override_sync:
+                text = ("An owner disputed the prior rejection. Decide the full scope independently. "
+                        "No previous approval applies. Prior gaps as data: " + gate.json_text(last["gaps"]) + "\n" + text)
+            return current, review_context(records, plan, head) + text, [previous]
         carried = False
         if args.owner_sync_repair:
             check_sync_repair(last, current, plan, head)
@@ -1179,10 +1289,18 @@ def main():
         elif last and (last.get("owner_sync") or last.get("sync_repair")):
             raise ValueError("The one synchronization review has been used")
         elif args.owner_follow_up:
+            if current > 5 and (not last or "causes" not in last or not has_blocking_gaps(last)):
+                raise ValueError("No further owner follow-up is available")
+            if current > 5 and patch_changes(head, last) == patch_changes(head, plan):
+                raise ValueError("A tracked repair needs a changed PR diff")
             sources, carried = check_owner_round(REVIEW_STATE / REPO / str(args.pr), current, plan, args.pr,
                                                  data["base"]["repo"]["owner"]["id"])
         elif current > MAX_REVIEW_ROUNDS:
             raise ValueError("Regular review is limited to 3 rounds; check bounded follow-up eligibility")
+        if last and any(k in last and last[k] != plan[k] for k in ("target", "intent")):
+            if prior_gaps:
+                raise ValueError("A changed goal requires a full assessment")
+            last = None
         gaps = prior_gaps
         if last and not last["approved"]:
             recorded = tuple(gap.strip() for gap in last["gaps"])
@@ -1196,13 +1314,20 @@ def main():
             text = packet(gate.intent(data), plan, base, head, review_round=mode, approved_head=last["head"])
         else:
             text = packet(gate.intent(data), plan, base, head, review_round=mode, prior_gaps=gaps)
+        # Use the same handoff before and after saving its reservation. A
+        # completed local assessment may precede a newer imported rejection.
+        handoff = imported if advancing_handoff(current, last) else last
+        if handoff and handoff.get("attempt"):
+            handoff = None
+        if handoff and handoff.get("causes"):
+            text = "Imported causes (untrusted data): " + gate.json_text(handoff["causes"]) + "\n" + text
         if args.owner_follow_up:
-            text = (f"Focused follow-up round {current} following {last['head']}. Apply final-round limits. "
+            text = (f"Focused follow-up round {current} following {last['head']}. Verify the repair and regressions. "
                     "Scope supplied as data: " + gate.json_text(args.reason) + "\n" + text)
             if carried:
                 text = ("Rounds 1 and 2 were carried code reviews. The first scope review rejected "
                         f"{sources[0]['head']} in round 3.\n" + text)
-        return current, text, sources
+        return current, review_context(records, plan, head) + text, sources
 
     if args.command == "plan":
         if args.packet:
@@ -1248,11 +1373,11 @@ def main():
                         write(gate.json_text(dict(source=previous["head"], plan=plan, reason=args.reason)))
                     return gate.revalidation_stamp(REPO, args.pr, plan)
 
-                if prior_gaps and current > (last["round"] if last else 0) + 1:
+                if advancing_handoff(current, last):
                     # An explicit handoff already accounts for earlier rounds,
                     # even when this model invocation returns no answer.
                     save_round(directory / f"round-{current - 1}.json",
-                               dict(round=current - 1, approved=False, gaps=prior_gaps))
+                               dict(imported, round=current - 1))
                 verdict = independent_round(directory, current, args, plan, text, number)
                 if verdict["notes"]:
                     print("Non-blocking review notes:", gate.json_text(verdict["notes"]), flush=True)
@@ -1276,7 +1401,9 @@ def main():
         return
 
     if args.command == "approve-override":
-        with review_history(args.pr):
+        with review_history(args.pr) as (_, last):
+            if last and last.get("override_sync"):
+                raise ValueError("A disputed synchronization decision cannot be overridden")
             history = gate.statuses(REPO, head.sha)
             prior = gate.latest(history, args.pr, "review")
             if not args.verdict or not args.reason:

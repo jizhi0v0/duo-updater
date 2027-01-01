@@ -13,6 +13,7 @@ import sys
 import tempfile
 import time
 
+import acceptance
 import check_acceptance_coverage as gate
 
 REPO = "jizhi0v0/duo-updater"
@@ -141,6 +142,32 @@ def scope(pr):
     return [json.loads(p.read_text()) for p in sorted(directory.glob("round-*.json"))]
 
 
+def context(key, row, head):
+    """Export only prior comparisons of the same goal, for inspection before both reviews."""
+    rev = row["revisions"][-1]
+    if head.sha != rev["head"]:
+        raise ValueError("Requeue this comparison before preparing review context")
+
+    def previous(r):
+        return (r.get("target") == rev["target"] and r.get("intent") == rev["intent"]
+                and (r.get("head"), r.get("base")) != (rev["head"], rev["base"]))
+
+    reviews = [{k: e[k] for k in ("kind", "round", "base", "head", "note", "causes") if k in e}
+               for e in row["events"] if e["kind"] in ("code", "preflight") and previous(e)]
+    records = [r for r in scope(key) if previous(r) and r.get("attempt") and not r.get("pending")]
+    result = dict(head=head.sha, base=rev["base"], prior=reviews,
+                  evidence=acceptance.review_context(records, rev, head))
+    if reviews or records:
+        old = max(reviews + records, key=lambda entry: entry["round"])
+        if old["base"] == rev["base"]:
+            result["repair_diff"] = head.raw("diff", "--no-ext-diff", "--no-textconv", "--no-renames",
+                                             old["head"], head.sha).decode(errors="backslashreplace")
+        else:
+            result["baseline_paths"] = head.git("diff", "--name-status", "--no-renames", old["base"], rev["base"])
+            result["combined_paths"] = head.git("diff", "--name-status", "--no-renames", old["head"], head.sha)
+    return result
+
+
 def summary(key, row):
     records = scope(key)
     rounds = [e["round"] for e in row["events"] if e["kind"] in KINDS]
@@ -237,11 +264,13 @@ def record(key, row, args, now):
         if not args.round or not args.result or not args.note.strip():
             raise ValueError("Supply --round, --result and --note for a review")
         info = summary(key, row)
-        if args.round in (4, 5, 6, 7):
+        if 4 <= args.round <= acceptance.REVIEW_BUDGET:
             if (args.kind != "code" or args.round != info["used"]
                     or not any(r["round"] == args.round and r.get("attempt")
-                               and (args.round <= 5 or r.get("sync_repair") is True
-                                    or (args.round == 6 and r.get("owner_sync") is True))
+                               and (args.round <= 5 or r.get("progress_repair") is True
+                                    or (args.round <= 7 and r.get("sync_repair") is True)
+                                    or (r.get("owner_sync") is True and
+                                        (args.round == 6 or r.get("override_sync") is True)))
                                and isinstance(r.get("owner_follow_up"), str) and r["owner_follow_up"].strip()
                                and not r.get("pending") and type(r.get("approved")) is bool
                                and all(r.get(k) == rev[k] for k in ("head", "base", "target", "intent"))
@@ -256,6 +285,12 @@ def record(key, row, args, now):
         if any(r["round"] == args.round and (r.get("head") != rev["head"] or
                r.get("base") != rev["base"] or any(r.get(k, rev[k]) != rev[k] for k in ("target", "intent"))) for r in info["scope"]):
             raise ValueError("Round reserved for another comparison")
+        if args.result == "blocked":
+            causes = [dict(key=key, kind=kind) for kind, key in getattr(args, "cause", [])]
+            if not causes:
+                raise ValueError("Record --cause proof|defect KEY for each blocking cause")
+            acceptance.cause_keys(causes, len(causes))
+            event["causes"] = causes
         event.update(round=args.round, result=args.result)
     if args.seconds is not None:
         if not math.isfinite(args.seconds) or args.seconds < 0:
@@ -275,7 +310,7 @@ def main():
     offline.add_argument("--observations", type=Path)
     offline.add_argument("--ui", action="store_true")
     commands.add_parser("report")
-    for action in ("queue", "claim", "status", "pause", "finish", "log", "timings"):
+    for action in ("queue", "claim", "context", "status", "pause", "finish", "log", "timings"):
         command = commands.add_parser(action)
         command.add_argument("--pr", type=int, required=True)
         if action == "queue":
@@ -286,7 +321,8 @@ def main():
             command.add_argument("kind", choices=KINDS+EVENTS)
             command.add_argument("--seconds", type=float)
             command.add_argument("--note", default="")
-            command.add_argument("--round", type=int, choices=(1, 2, 3, 4, 5, 6, 7))
+            command.add_argument("--round", type=int, choices=range(1, acceptance.REVIEW_BUDGET + 1))
+            command.add_argument("--cause", nargs=2, action="append", default=[], metavar=("KIND", "KEY"))
             command.add_argument("--result", choices=("approved", "blocked"))
     args = parser.parse_args()
     action = args.action
@@ -321,6 +357,8 @@ def main():
         if key not in rows:
             raise ValueError("Queue this PR first")
         row = rows[key]
+        if action == "context":
+            return context(key, row, gate.Tree(Path.cwd(), "HEAD"))
         if action == "claim":
             claim(rows, key, snapshot, now)
         elif action == "pause" and row["status"] != "merged":

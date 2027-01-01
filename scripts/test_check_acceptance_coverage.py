@@ -2420,6 +2420,24 @@ class FollowUpReviewRounds(unittest.TestCase):
         self.assertTrue(result["sync_repair"])
         self.assertEqual(result["approved"], repair != "reject")
         packet.unlink()
+        if repair == "approve" and start == 3:
+            # An ordinary approval in round five would authorize a sixth
+            # round here. Only the recorded repair makes this ineligible.
+            first = current
+            prior[:] = posted
+            posted.clear()
+            self.git("switch", "-q", "--detach", data["base"]["sha"])
+            self.write("upstream", "advanced again")
+            data["base"]["sha"] = self.commit()
+            self.git("switch", "-q", "--detach", first["head"])
+            self.git("merge", "-q", "--no-edit", data["base"]["sha"])
+            data["head"]["sha"] = self.git("rev-parse", "HEAD")
+            with self.assertRaisesRegex(ValueError, "prior independent"):
+                command("plan", "--owner-sync")
+            self.assertFalse(packet.exists())
+            self.assertFalse(posted)
+            self.assertFalse((directory / "round-6.json").exists())
+            return
         self.write(path, "another edit")
         data["head"]["sha"] = self.commit()
         for option in (mode, "--owner-follow-up", "--owner-sync"):

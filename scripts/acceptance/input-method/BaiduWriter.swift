@@ -69,10 +69,11 @@ enum BaiduWriter {
     }
 
     static func run(_ shell: String) async throws -> ChildProcess.Outcome {
+        // Count entry even when inspecting the installed signer throws.
+        state.withLock { $0.attempts += 1 }
         let target = BaiduLab.target
         let before = try Copy()
         let fault = state.withLock { current in
-            current.attempts += 1
             current.before = before
             return current.fault
         }

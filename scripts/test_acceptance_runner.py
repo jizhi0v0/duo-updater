@@ -760,6 +760,48 @@ class Commands(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "wrong-copy"):
                 local.check_progress([a, middle, dict(a, gaps=["[P1] reworded finding"])])
 
+    def test_diagnosis_command_persists_only_the_matching_goal_and_latest_round(self):
+        rev = gate.revision(self.data)
+        code = [dict(rev, round=n, kind="code", result="blocked", causes=[dict(key="row", kind="defect")])
+                for n in range(1, 4)]
+        directory = self.work / "scope-reviews" / local.REPO / str(self.pr)
+        directory.mkdir(parents=True)
+        latest = dict(rev, round=4, approved=False, gaps=["[P1] missing"], causes=[dict(key="path", kind="proof")])
+        local.save_round(directory / "round-4.json", latest)
+        note = "User confirmed the new outcome after independent verification."
+        def log(n):
+            with patch("sys.argv", ["flow", "log", "--pr", str(self.pr), "diagnosis",
+                                    "--round", str(n), "--note", note]), patch.object(flow.os, "umask"):
+                return flow.main()
+        key = str(self.pr)
+        ledger = self.work / "flow/pilot.json"
+        with patch.object(flow, "STATE", self.work):
+            for unrelated in (dict(target="next"), dict(intent="old")):
+                with flow.ledger() as rows:
+                    rows[key] = dict(status="paused", revisions=[rev],
+                                     events=[dict(event, **unrelated) for event in code])
+                before = ledger.read_bytes()
+                with self.assertRaisesRegex(ValueError, "stalled round"):
+                    log(4)
+                self.assertEqual(ledger.read_bytes(), before)
+            with flow.ledger() as rows:
+                rows[key]["events"] = code
+            before = ledger.read_bytes()
+            with self.assertRaisesRegex(ValueError, "stalled round"):
+                log(3)
+            self.assertEqual(ledger.read_bytes(), before)
+            self.assertEqual(log(4)["used"], 4)
+            with flow.ledger() as rows:
+                events = rows[key]["events"]
+                self.assertEqual(events[:-1], code)
+                decision = events[-1]
+                self.assertEqual((decision["note"], decision["diagnosed_round"], decision["keys"]),
+                                 (note, 4, ["row"]))
+                for other in (dict(target="next"), dict(intent="old")):
+                    local.check_diagnosis(self.pr, [latest, dict(latest, **other)],
+                                          events + [dict(code[-1], **other)], rev)
+                self.assertEqual(flow.scope(key), [latest])
+
     def test_diagnosis_binds_both_histories_and_only_resumes_review(self):
         for change in (False, True):
             with self.subTest(change=change):
@@ -799,8 +841,8 @@ class Commands(unittest.TestCase):
                                   note="Independent checks verified both findings. User chose to continue.")
         with patch.object(flow, "scope", side_effect=lambda key: sorted(
                 [json.loads(p.read_text()) for p in folder.glob("round-*.json")], key=lambda r: r["round"])):
-            for change in (dict(round=2), dict(note=" "), dict(result="approved")):
-                with patch.dict(vars(args), change), self.assertRaisesRegex(ValueError, "stalled round"):
+            for invalid in (dict(round=2), dict(note=" "), dict(result="approved")):
+                with patch.dict(vars(args), invalid), self.assertRaisesRegex(ValueError, "stalled round"):
                     flow.record(str(self.pr), row, args, 10)
             flow.record(str(self.pr), row, args, 11)
             self.assertEqual(flow.summary(str(self.pr), row)["used"], 3)
@@ -831,6 +873,11 @@ class Commands(unittest.TestCase):
                 self.command("review", *opts)
         model.assert_called_once()
         self.assertEqual(self.status[0]["state"], "failure" if change else "success")
+        if not change:
+            self.assertEqual(self.status[0]["description"], gate.review_stamp(local.REPO, self.pr, self.scope))
+            fresh = json.loads((folder / "round-4.json").read_text())
+            self.assertEqual((fresh["head"], fresh["attempt"], fresh["approved"]),
+                             (self.head, self.status[1]["id"], True))
         self.assertEqual(json.loads((folder / "round-3.json").read_text()), saved)
 
     def test_progress_repairs_and_hard_stop(self):

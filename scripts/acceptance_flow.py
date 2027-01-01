@@ -22,7 +22,7 @@ FIELDS = ("entry", "positive", "negative", "preserve", "mac", "vm")
 UI = ("during_refresh", "after_refresh", "restart")
 KINDS = ("code", "preflight", "carry")
 EVENTS = ("build", "mac", "vm", "ci-success", "ci-cancelled", "ci-failure",
-          "tool-retry", "revalidate", "reuse", "missing-mapping", "pause", "diagnosis")
+          "tool-retry", "revalidate", "reuse", "missing-mapping", "pause", "diagnosis", "dispute")
 
 
 def compare(base, head):
@@ -102,7 +102,8 @@ def candidate(pr, parents):
     if compare(base, head) != sorted(changed):
         raise ValueError("Local and remote changes differ")
     plan = gate.plan(base, head, changed)
-    return dict(**rev, files=changed, parents=sorted(set(parents)), dual=bool(plan and plan["suites"]))
+    return dict(**rev, files=changed, parents=sorted(set(parents)), dual=bool(plan and plan["suites"]),
+                requires_scope=bool(plan))
 
 
 def enqueue(rows, key, snapshot, now):
@@ -139,7 +140,7 @@ def claim(rows, key, snapshot, now):
 
 def scope(pr):
     directory = STATE / "scope-reviews" / REPO / str(pr)
-    return [json.loads(p.read_text()) for p in sorted(directory.glob("round-*.json"))]
+    return acceptance.read_rounds(directory)
 
 
 def context(key, row, head):
@@ -172,7 +173,7 @@ def summary(key, row):
     records = scope(key)
     rounds = [e["round"] for e in row["events"] if e["kind"] in KINDS]
     used = max([0, *rounds, *(r["round"] for r in records)])
-    return dict(status=row["status"], used=used, remaining=max(0, 3-used),
+    return dict(status=row["status"], used=used, remaining=None,
                 scope=records, revisions=row["revisions"], events=row["events"])
 
 
@@ -251,13 +252,40 @@ def record(key, row, args, now):
     if row["status"] == "merged":
         raise ValueError("Closed trial")
     event = dict(kind=args.kind, time=now, head=rev["head"], base=rev["base"])
-    if args.kind == "diagnosis":
-        records = scope(key)
-        decision = acceptance.diagnosis(key, records, row["events"], rev)
-        if (not decision or decision["diagnosed_round"] != args.round or not args.note.strip()
-                or args.result or args.seconds is not None or args.cause or any(r.get("pending") for r in records)):
-            raise ValueError("Record the independent diagnosis for the stalled round only")
-        row["events"].append(dict(event, **decision, note=args.note))
+    if args.kind in ("dispute", "diagnosis"):
+        records = acceptance.progress_records(scope(key) + row["events"], rev)
+        previous = getattr(args, "previous_verdict", None)
+        if previous:
+            info = summary(key, row)
+            # A diagnosis may concern the imported decision itself or a
+            # later peer. The queue can still point at either comparison.
+            imported_round = getattr(args, "imported_round", None)
+            if imported_round is None:
+                imported_round = args.round
+            last_scope = max((r["round"] for r in info["scope"]), default=0)
+            if (args.kind != "diagnosis" or not args.round or imported_round not in (args.round, args.round - 1)
+                    or imported_round <= last_scope or imported_round > info["used"] + 1
+                    or imported_round + 1 < acceptance.shared_round(key, rev, row=row)):
+                raise ValueError("Use the next imported verdict for diagnosis only")
+            records.append(dict(acceptance.load_prior_decision(previous, rev), round=imported_round))
+        if args.kind == "diagnosis" and args.round:
+            records = [r for r in records if r["round"] <= args.round]
+        latest, repeated, disputes = acceptance.stalled_keys(records)
+        if (not latest or args.round != latest or not args.note.strip() or args.result or args.seconds is not None):
+            raise ValueError("Record the decision for the latest review round")
+        if args.kind == "dispute":
+            causes = [dict(key=k, kind=t) for t, k in args.cause]
+            keys = acceptance.cause_keys(causes, len(causes))
+            if not keys or not keys <= {c["key"] for r in records if r["round"] == latest for c in r.get("causes", [])}:
+                raise ValueError("Name the disputed findings from this round")
+            event.update(keys=sorted(keys))
+        elif repeated or disputes:
+            if getattr(args, "cause", None) or any(r.get("pending") for r in records):
+                raise ValueError("Diagnose only completed findings")
+            event.update(keys=repeated, disputes=disputes, history=acceptance.diagnosis_history(records))
+        else:
+            raise ValueError("No stalled review or dispute to diagnose")
+        row["events"].append(dict(event, target=rev["target"], intent=rev["intent"], round=args.round, note=args.note))
         return
     if args.kind == "carry":
         if (not args.round or not summary(key, row)["used"] < args.round <= 3
@@ -272,21 +300,35 @@ def record(key, row, args, now):
         if not args.round or not args.result or not args.note.strip():
             raise ValueError("Supply --round, --result and --note for a review")
         info = summary(key, row)
-        if 4 <= args.round <= acceptance.REVIEW_BUDGET:
-            if (args.kind != "code" or args.round != info["used"]
+        if args.round >= acceptance.TRACKED_FROM and rev.get("requires_scope", True):
+            if (args.round != info["used"]
                     or not any(r["round"] == args.round and r.get("attempt")
                                and (args.round <= 5 or r.get("progress_repair") is True
-                                    or (args.round <= 7 and r.get("sync_repair") is True)
-                                    or (r.get("owner_sync") is True and
-                                        (args.round == 6 or r.get("override_sync") is True)))
+                                    or r.get("sync_repair") is True or r.get("owner_sync") is True)
                                and isinstance(r.get("owner_follow_up"), str) and r["owner_follow_up"].strip()
                                and not r.get("pending") and type(r.get("approved")) is bool
                                and all(r.get(k) == rev[k] for k in ("head", "base", "target", "intent"))
                                for r in info["scope"])):
-                raise ValueError("Log code only after the corresponding owner follow-up")
-        elif args.round < info["used"] or args.round > min(info["used"] + 1, 3):
-            raise ValueError("Follow the existing round history; stop after round three")
-        if any(e.get("round") == args.round and
+                raise ValueError("Log only after the corresponding completed follow-up")
+        elif args.round < info["used"] or args.round > info["used"] + 1:
+            raise ValueError("Follow the existing round history")
+        if args.round > info["used"]:
+            prior = acceptance.progress_records(info["scope"] + row["events"], rev, pr=key)
+            acceptance.check_progress(prior)
+            if args.round >= acceptance.TRACKED_FROM:
+                decisions = [r for r in prior if r.get("kind") not in ("dispute", "diagnosis")]
+                sources = [r for r in decisions if r["round"] == args.round - 1 and r.get("head")]
+                if not sources or any(r.get("head") == rev["head"] for r in decisions):
+                    raise ValueError("Require a new revision after recorded blockers")
+                head = gate.Tree(Path.cwd(), "HEAD")
+                old = sources[0]
+                if any(r.get("result") == "blocked" or acceptance.has_blocking_gaps(r) for r in sources):
+                    if acceptance.patch_changes(head, old) == acceptance.patch_changes(head, rev):
+                        raise ValueError("A code repair needs a changed PR diff")
+                elif (not any(r.get("kind") == "code" and r.get("result") == "approved" for r in sources)
+                      or not acceptance.unchanged_code_sync(head, old, rev)):
+                    raise ValueError("Require an unchanged approved patch on an advanced target")
+        if any(e["kind"] in KINDS and e.get("round") == args.round and
                (e["kind"] in ("carry", args.kind) or any(e[k] != rev[k] for k in ("head", "base", "intent", "target")))
                for e in row["events"]):
             raise ValueError("Only distinct same-comparison reviews share a round")
@@ -329,10 +371,14 @@ def main():
             command.add_argument("kind", choices=KINDS+EVENTS)
             command.add_argument("--seconds", type=float)
             command.add_argument("--note", default="")
-            command.add_argument("--round", type=int, choices=range(1, acceptance.REVIEW_BUDGET + 1))
+            command.add_argument("--round", type=int)
+            command.add_argument("--previous-verdict", type=Path, help="Imported decision for a stalled handoff")
+            command.add_argument("--imported-round", type=int, help="Round of the imported rejection (defaults to --round)")
             command.add_argument("--cause", nargs=2, action="append", default=[], metavar=("KIND", "KEY"))
             command.add_argument("--result", choices=("approved", "blocked"))
     args = parser.parse_args()
+    if getattr(args, "imported_round", None) is not None and not args.previous_verdict:
+        parser.error("--imported-round requires --previous-verdict")
     action = args.action
     if action == "check":
         if subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=all"]):

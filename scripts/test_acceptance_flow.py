@@ -224,11 +224,16 @@ class Scheduling(unittest.TestCase):
             rows.update(self.rows)
         with patch.object(flow.gate, "Tree") as tree:
             tree.return_value.sha = self.rev["head"]
-            for n in (4, 5):
+            for n in (4, 5, 6):
                 argv = ["flow", "log", "--pr", "1", "code", "--round", str(n),
                         "--result", "approved", "--note", "checked"]
                 record = dict(self.rev, round=n, attempt=10+n, owner_follow_up="Check path", approved=False, gaps=["path"])
                 path = directory / f"round-{n}.json"
+                if n == 6:
+                    path.write_text(json.dumps(record))
+                    with patch("sys.argv", argv), self.assertRaises(ValueError):
+                        flow.main()
+                    record["owner_sync"] = True
                 for change in (dict(owner_follow_up=None), dict(owner_follow_up=" "), dict(pending=True),
                                dict(intent="other"), dict(attempt=None), dict(approved=None)):
                     path.write_text(json.dumps(dict(record, **change)))

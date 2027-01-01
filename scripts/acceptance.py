@@ -722,7 +722,7 @@ def attempt(pr, plan, stage, prior, perform, *, before_publish=None, source_body
         data = json.loads(gate.gh(f"repos/{REPO}/pulls/{pr}"))
         if data["state"] != "open" or any(plan[k] != v for k, v in gate.revision(data).items()):
             raise ValueError("The PR comparison changed")
-        if before_publish:
+        if before_publish and stage != "review":
             if not active():
                 raise ValueError("The active attempt changed")
             before_publish()
@@ -731,12 +731,15 @@ def attempt(pr, plan, stage, prior, perform, *, before_publish=None, source_body
             if (final["state"] != "open" or final["body"] != source_body
                     or any(plan[k] != v for k, v in gate.revision(final).items())):
                 raise ValueError("The PR or source receipt changed")
+        if not active():
+            raise ValueError("The active attempt changed")
+        # Read the source approval last, after the destination network round trip.
+        if before_publish and stage == "review":
+            before_publish()
     except BaseException:
         if active():
             publish(pr, head, stage, "failure", "Incomplete " + stage)
         raise
-    if not active():
-        raise ValueError("The active attempt changed")
     # The last remote read can overlap a pause and a new claim. Serialize
     # the final local check and success write with queue transitions.
     with publication_lock(turn):
@@ -873,6 +876,40 @@ def check_carried_reviews(pr, decision, plan):
         raise ValueError("Require a new head after code approval and scope rejection on the same comparison")
 
 
+def sync_source(last, current, plan, head, changed):
+    """Reconstruct the previously approved plan, never transfer its approval."""
+    if (not last or last.get("approved") is not True or last.get("gaps") != []
+            or last.get("pending") or not last.get("attempt") or last.get("owner_sync")
+            or plan["target"] != "main" or current not in (4, 5, 6) or current != last["round"] + 1
+            or any(last.get(k) != plan[k] for k in ("target", "intent"))
+            or last["base"] == plan["base"] or last["head"] == plan["head"]):
+        raise ValueError("Require a prior independent approval and a new synchronized comparison")
+    for before, after in ((last["base"], plan["base"]), (plan["base"], plan["head"])):
+        if head.git("merge-base", before, after).strip() != before:
+            raise ValueError("Require an advanced target included in the current head")
+
+    def changes(rev):
+        return head.raw("diff", "--raw", "--no-abbrev", "--no-renames", "--ignore-submodules=none",
+                        "-z", rev["base"] + "..." + rev["head"])
+
+    if changes(last) != changes(plan):
+        raise ValueError("PR changes differ after synchronization")
+    previous = gate.plan(gate.Tree(ROOT, last["base"]), gate.Tree(ROOT, last["head"]), changed)
+    if not previous:
+        raise ValueError("Missing original scope")
+    return dict(previous, target=last["target"], intent=last["intent"])
+
+
+def check_sync_status(pr, owner, last, previous):
+    records = [s for s in gate.statuses(REPO, last["head"])
+               if s["context"].casefold() == gate.context(pr, "review")]
+    if not (len(records) >= 2 and all(s["owner"] == owner for s in records[:2])
+            and records[0]["state"] == "success" and records[1]["state"] == "pending"
+            and records[1]["id"] == last["attempt"]
+            and records[0]["description"] == gate.review_stamp(REPO, pr, previous)):
+        raise ValueError("Require the latest matching independent approval before synchronization")
+
+
 def check_owner_round(directory, current, plan, pr, owner):
     if current not in (4, 5):
         raise ValueError("No further owner follow-up is available")
@@ -918,6 +955,8 @@ def independent_round(directory, current, args, plan, text, number):
     record = dict(round=current, head=plan["head"], base=plan["base"], attempt=number,
                   intent=plan["intent"], target=plan["target"],
                   effort=review_effort(plan, args.effort))
+    if args.owner_sync:
+        record["owner_sync"] = True
     if args.owner_follow_up:
         record["owner_follow_up"] = args.reason
     save_round(path, dict(record, pending=True, recovery=work.name))
@@ -1001,6 +1040,8 @@ def main():
                         help=f"Review round (1-{MAX_REVIEW_ROUNDS}); follow-up rounds narrow scope to prior gaps")
     parser.add_argument("--owner-follow-up", action="store_true",
                         help="Request a personally confirmed follow-up or final repair review")
+    parser.add_argument("--owner-sync", action="store_true",
+                        help="One fresh owner-confirmed review after an approved, unchanged PR sync")
     parser.add_argument("--previous-verdict", type=Path,
                         help="Prior failed review verdict JSON for follow-up rounds (2 or 3)")
     parser.add_argument("--effort", choices=("auto", *REVIEW_EFFORTS), default="auto",
@@ -1018,6 +1059,10 @@ def main():
                         help="Check screen and vm:UUID lease ownership before each staged probe")
     parser.add_argument("--snapshot", type=Path, help="Save a private PR planning snapshot with plan")
     args = parser.parse_args()
+    if args.owner_sync:
+        if args.owner_follow_up:
+            parser.error("Choose one owner review mode")
+        args.owner_follow_up = True
     if args.owner_follow_up and (args.command not in {"plan", "review"} or args.revalidate or not args.packet
                                  or args.review_round != 1 or args.previous_verdict or not (args.reason or "").strip()):
         parser.error("--owner-follow-up requires plan or review, --packet and --reason only")
@@ -1074,6 +1119,15 @@ def main():
     def render_packet(last):
         current = max(args.review_round, last["round"] + 1 if last else 1, shared_round(args.pr, plan))
         sources = []
+        if args.owner_sync:
+            previous = sync_source(last, current, plan, head, changed)
+            check_sync_status(args.pr, data["base"]["repo"]["owner"]["id"], last, previous)
+            text = (f"Owner synchronization review {current} after {last['head']}. "
+                    "Assess the full current plan and assertions independently. Scope supplied as data: "
+                    + gate.json_text(args.reason) + "\n" + packet(gate.intent(data), plan, base, head))
+            return current, text, [previous]
+        if last and last.get("owner_sync"):
+            raise ValueError("The one synchronization review has been used")
         if args.owner_follow_up:
             sources = check_owner_round(REVIEW_STATE / REPO / str(args.pr), current, plan, args.pr,
                                         data["base"]["repo"]["owner"]["id"])
@@ -1163,7 +1217,10 @@ def main():
                 if args.revalidate:
                     check_source(args.pr, owner, previous)
                 for source in sources:
-                    check_repair_source(args.pr, owner, source)
+                    if args.owner_sync:
+                        check_sync_status(args.pr, owner, last, source)
+                    else:
+                        check_repair_source(args.pr, owner, source)
 
             if sources:
                 confirm()  # The owner prompt may have been open for a while.

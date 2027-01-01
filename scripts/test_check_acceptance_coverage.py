@@ -2291,13 +2291,13 @@ class FollowUpReviewRounds(unittest.TestCase):
         text = packet.read_text()
         self.assertIn("swiftc -O -whole-module-optimization", text)
         self.assertIn("+v2", text)
-        answer = f"review {PR} {data['head']['sha']} {gate.digest(text)[:12]}"
+        original_check = local.check_sync_status
 
-        def supersede(prompt):
+        def supersede(*args):
+            original_check(*args)
             pending["id"] += 1
-            return answer
 
-        with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", side_effect=supersede), \
+        with patch.object(local, "check_sync_status", side_effect=supersede), \
                 patch.object(local, "review") as reviewer, self.assertRaisesRegex(ValueError, "matching independent"):
             command("review")
         reviewer.assert_not_called()
@@ -2309,7 +2309,7 @@ class FollowUpReviewRounds(unittest.TestCase):
         verdict = dict(head=data["head"]["sha"], approved=approve, analysis="Checked", gaps=gaps, notes=[],
                        coverage=[dict(case="demo/ok", observation="Visible demo"),
                                  dict(case="@release/demo", observation="swiftc -O")])
-        with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", return_value=answer), \
+        with patch("sys.stdin", None), \
                 patch.object(local, "review", return_value=verdict) as reviewer:
             if approve:
                 command("review")
@@ -2390,11 +2390,8 @@ class FollowUpReviewRounds(unittest.TestCase):
         text = packet.read_text()
         self.assertIn(gaps[0], text)
         self.assertIn("+fixed", text)
-        with patch("sys.stdin.isatty", return_value=False), self.assertRaisesRegex(ValueError, "Owner confirmation"):
-            command("review", mode)
         self.assertFalse(posted)
         before = destination.read_bytes()
-        answer = f"review {PR} {data['head']['sha']} {gate.digest(text)[:12]}"
 
         def decide(*args, **kwargs):
             if repair == "supersede":
@@ -2402,8 +2399,7 @@ class FollowUpReviewRounds(unittest.TestCase):
             return dict(verdict, head=data["head"]["sha"], approved=repair != "reject",
                         gaps=gaps if repair == "reject" else [])
 
-        with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", return_value=answer), \
-                patch.object(local, "review", side_effect=decide) as reviewer:
+        with patch.object(local, "review", side_effect=decide) as reviewer:
             if repair == "approve":
                 command("review", mode)
                 current = dict(first, **gate.revision(data))

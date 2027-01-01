@@ -38,11 +38,18 @@ Use the PR's stated intent, affected production behavior and required checks
 to decide what blocks this PR. Carry forward only concrete P0/P1 findings.
 Do not reopen advisory notes without new evidence of a blocking consequence.
 
-On round 2, verify fixes, regressions and missing required evidence without
-opening unrelated scope. On round 3, check only unresolved blockers and
-regressions introduced by the latest fix. Stop automatic iteration after round
-3 except for the [bounded scope reviews](scripts/acceptance.md#local-pilot-for-concurrent-prs).
-Raise unresolved decisions with the owner via an in-chat question.
+Use one stable cause key per trigger, violated requirement and user
+consequence. Distinguish a demonstrated defect from missing proof. Record
+the counterexample, disposition and supporting observation even when the
+suggestion was disproved. Keep current reviewers independent.
+
+Recheck prior blockers and repair regressions. Reopen a resolved issue
+only with new evidence. For a newly found P0/P1 explain the missed path.
+On a sync distinguish an interaction with upstream from a prior omission.
+Test the combined candidate against both PRs' expectations, especially
+shared state, callbacks and guards in different files. Unrelated changes
+do not invalidate evidence by themselves. Follow the [progress and
+freshness rules](scripts/acceptance.md#follow-up-context).
 
 ## Checks by changed behavior
 

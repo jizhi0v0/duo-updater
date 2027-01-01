@@ -1530,6 +1530,7 @@ cp Generated/name "$1/Acceptance"
             result = command[command.index("--output-last-message") + 1]
             result.write_text(json.dumps(dict(head=head, approved=approved, analysis="Reviewed protocol.",
                                               gaps=[] if approved else ["[P1] missing path"], notes=[],
+                                              causes=[] if approved else [dict(key="path", kind="proof")],
                                               coverage=[dict(case="@policy/" + name, observation="checked " + name)
                                                         for name in ("selection", "allow", "block", "freshness", "cleanup")])))
 
@@ -2194,6 +2195,42 @@ class FollowUpReviewRounds(unittest.TestCase):
             self.assertFalse(local.same_inputs(after, ci.sha), name)
             ci = after
 
+    def test_sixth_repair_needs_a_change_since_latest_rejection(self):
+        path = "App/Sources/Demo.swift"
+        data = dict(state="open", title="Demo", body="## Intent\nPreserve selection.",
+                    base=dict(ref="main", sha=self.base, repo={"owner": {"id": 1}}), head={})
+        directory = local.REVIEW_STATE / local.REPO / str(PR)
+        directory.mkdir(parents=True)
+        history = {}
+        for i in range(1, 6):
+            self.write(path, f"change {i}")
+            head = data["head"]["sha"] = self.commit()
+            failed = dict(owner=1, state="failure", context=gate.context(PR, "review"))
+            history[head] = [failed, dict(failed, state="pending", id=i)]
+            record = dict(gate.revision(data), round=i, attempt=i, approved=False,
+                          gaps=["[P1] missing proof"], causes=[dict(key=f"cause-{i}", kind="proof")])
+            if i >= 4:
+                record["owner_follow_up"] = "Repair"
+            local.save_round(directory / f"round-{i}.json", record)
+        self.git("commit", "--allow-empty", "-qm", "Same patch")
+        data["head"]["sha"] = self.git("rev-parse", "HEAD")
+        packet = self.root / ".git/sixth"
+        with patch("sys.argv", ["acceptance", "plan", "--pr", str(PR), "--owner-follow-up",
+                                "--reason", "Check new repair", "--packet", str(packet)]), \
+                patch.object(local, "ROOT", self.root), patch.object(gate, "request", return_value=(data, [path])), \
+                patch.object(gate, "statuses", side_effect=lambda _, sha: history[sha]), patch("builtins.print"), \
+                patch.object(local, "review") as model, patch.object(local, "publish") as publish:
+            with self.assertRaisesRegex(ValueError, "changed PR diff"):
+                local.main()
+            self.assertFalse(packet.exists())
+            self.write(path, "real repair")
+            data["head"]["sha"] = self.commit()
+            local.main()
+            self.assertIn("+real repair", packet.read_text())
+            self.assertIn("cause-5", packet.read_text())
+            model.assert_not_called()
+            publish.assert_not_called()
+
     def test_sync_approval(self):
         self.sync_comparison(True)
 
@@ -2225,7 +2262,8 @@ class FollowUpReviewRounds(unittest.TestCase):
         directory = local.REVIEW_STATE / local.REPO / str(PR)
         directory.mkdir(parents=True)
         source = directory / f"round-{start}.json"
-        record = dict(first, round=start, attempt=9, approved=True, gaps=[])
+        record = dict(first, round=start, attempt=9, approved=True, gaps=[], causes=[],
+                      analysis="Old trigger verified", coverage=[dict(case="demo/ok", observation="Old row")])
         local.save_round(source, record)
         original = source.read_bytes()
         success = dict(context=gate.context(PR, "review"), owner=1, state="success",
@@ -2289,6 +2327,10 @@ class FollowUpReviewRounds(unittest.TestCase):
         source.write_bytes(original)
         command("plan")
         text = packet.read_text()
+        self.assertIn("Old trigger verified", text)
+        self.assertIn("Old row", text)
+        self.assertIn("Changed base paths", text)
+        self.assertIn("Changed head paths", text)
         self.assertIn("swiftc -O -whole-module-optimization", text)
         self.assertIn("+v2", text)
         original_check = local.check_sync_status
@@ -2681,7 +2723,7 @@ class FollowUpReviewRounds(unittest.TestCase):
         self.assertIn("missing error path", p2)
         p3 = local.packet("Check demo", p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]),
                           review_round=3, prior_gaps=("missing error path",))
-        self.assertIn("Final follow-up round 3 of 3", p3)
+        self.assertIn("Focused follow-up", p3)
         self.assertIn("block ONLY on unresolved prior gaps or regressions introduced by the latest fix", p3)
         self.assertIn("missing error path", p3)
         for rendered in (p1, p2, p3, missing):
@@ -2740,7 +2782,7 @@ class FollowUpReviewRounds(unittest.TestCase):
                                         "--previous-verdict", str(prev), "--packet", str(pkt)]):
                     local.main()
             self.assertEqual(len(seen), 1)
-            self.assertIn("Final follow-up round 3 of 3", seen[0])
+            self.assertIn("Focused follow-up", seen[0])
             self.assertIn("missing error path", seen[0])
             self.assertIn(head_b, seen[0])
             self.assertIn("report these in notes, NOT gaps, and do not reject for them", seen[0])

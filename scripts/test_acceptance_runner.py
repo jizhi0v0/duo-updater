@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the supervised commands without contacting GitHub or a signing machine."""
 
+import argparse
 import hashlib
 import io
 import json
@@ -15,6 +16,7 @@ from unittest.mock import Mock, patch
 import zipfile
 
 import acceptance as local
+import acceptance_flow as flow
 import check_acceptance_coverage as gate
 
 DATED = "## Real-machine result (2026-12-19)\n- Both probes passed.\n"
@@ -224,7 +226,7 @@ class Commands(unittest.TestCase):
         def api(path, *opts):
             if path == "user":
                 return self.authenticated
-            self.assertTrue(path.endswith("/pulls/4"))
+            self.assertTrue(path.endswith(f"/pulls/{self.pr}"))
             return json.dumps(self.data)
 
         def history(*args):
@@ -232,9 +234,11 @@ class Commands(unittest.TestCase):
                 raise OSError("unreachable")
             return getattr(self, "previous_status", {}).get(args[1], self.status)
 
+        tree = getattr(self, "tree", Mock(sha=self.head, raw=Mock(side_effect=lambda *a: str(a).encode()),
+                                         git=Mock(return_value="")))
         with patch("sys.argv", ["acceptance", *args, "--pr", str(self.pr)]), \
                 patch("builtins.print", side_effect=on_print), \
-                patch.object(gate, "Tree", return_value=Mock(sha=self.head, raw=Mock(return_value=b""))), \
+                patch.object(gate, "Tree", return_value=tree), \
                 patch.object(gate, "request", return_value=(self.data, ["App/Sources/Test.swift"])), \
                 patch.object(local, "require_protocol"), \
                 patch.object(gate, "plan", return_value=dict(self.scope)), \
@@ -725,24 +729,144 @@ class Commands(unittest.TestCase):
             with local.review_history(self.pr):
                 with self.assertRaisesRegex(ValueError, "already|active"):
                     self.command("review", "--packet", str(packet))
-            for i in range(4):
+            for i in range(3):
                 self.head = str(i) * 40
                 self.data["head"]["sha"] = self.head
                 self.status.clear()
                 # Independent GitHub attempts have different packet filenames.
                 current = self.work / f"input-{i}"
-                if i == 3:
-                    with self.assertRaisesRegex(ValueError, "limited to 3 rounds"):
+                if i == 2:
+                    with self.assertRaisesRegex(ValueError, "recurring"):
                         self.command("plan", "--packet", str(current))
-                    with self.assertRaisesRegex(ValueError, "limited to 3 rounds"):
+                    with self.assertRaisesRegex(ValueError, "recurring"):
                         self.command("review", "--packet", str(packet))
                     break
                 self.command("plan", "--packet", str(current))
                 with self.assertRaisesRegex(ValueError, "did not approve"):
                     self.command("review", "--packet", str(current))
-        self.assertEqual([c["review_round"] for c in calls], [1, 2, 3])
-        self.assertEqual([c["prior_gaps"] for c in calls], [[], ["[P1] error path"], ["[P1] error path"]])
+        self.assertEqual([c["review_round"] for c in calls], [1, 2])
+        self.assertEqual([c["prior_gaps"] for c in calls], [[], ["[P1] error path"]])
         self.assertFalse(self.status)
+
+    def test_diagnosis_command_persists_only_the_matching_goal_and_latest_round(self):
+        rev = gate.revision(self.data)
+        code = [dict(rev, round=n, kind="code", result="blocked", causes=[dict(key=f"row-{n}", kind="defect")])
+                for n in range(1, 4)]
+        directory = self.work / "scope-reviews" / local.REPO / str(self.pr)
+        directory.mkdir(parents=True)
+        latest = dict(rev, round=4, approved=False, gaps=["[P1] missing"], causes=[dict(key="row-3", kind="proof")])
+        local.save_round(directory / "round-4.json", latest)
+        note = "User confirmed the new outcome after independent verification."
+        def log(n):
+            with patch("sys.argv", ["flow", "log", "--pr", str(self.pr), "diagnosis",
+                                    "--round", str(n), "--note", note]), patch.object(flow.os, "umask"):
+                return flow.main()
+        key = str(self.pr)
+        ledger = self.work / "flow/pilot.json"
+        with patch.object(flow, "STATE", self.work):
+            for unrelated in (dict(target="next"), dict(intent="old")):
+                with flow.ledger() as rows:
+                    rows[key] = dict(status="paused", revisions=[rev],
+                                     events=[dict(event, **unrelated) for event in code])
+                before = ledger.read_bytes()
+                with self.assertRaisesRegex(ValueError, "stalled|latest review"):
+                    log(4)
+                self.assertEqual(ledger.read_bytes(), before)
+            with flow.ledger() as rows:
+                rows[key]["events"] = code
+            before = ledger.read_bytes()
+            with self.assertRaisesRegex(ValueError, "stalled|latest review"):
+                log(3)
+            self.assertEqual(ledger.read_bytes(), before)
+            self.assertEqual(log(4)["used"], 4)
+            with flow.ledger() as rows:
+                events = rows[key]["events"]
+                self.assertEqual(events[:-1], code)
+                decision = events[-1]
+                self.assertEqual((decision["note"], decision["round"], decision["keys"]),
+                                 (note, 4, ["row-3"]))
+                for other in (dict(target="next"), dict(intent="old")):
+                    mixed = [latest, dict(latest, **other)] + events + [dict(code[-1], **other)]
+                    local.check_progress(local.progress_records(mixed, rev))
+                self.assertEqual(flow.scope(key), [latest])
+
+    def test_diagnosis_binds_both_histories_and_only_resumes_review(self):
+        for change in (False, True):
+            with self.subTest(change=change):
+                self.pr += 1
+                self.status = []
+                self.diagnosed_repair(change)
+
+    def diagnosed_repair(self, change):
+        rev = gate.revision(self.data)
+        folder = local.REVIEW_STATE / local.REPO / str(self.pr)
+        folder.mkdir(parents=True)
+        self.previous_status = {}
+        ledger = local.REVIEW_STATE.parent / "flow/pilot.json"
+        ledger.parent.mkdir(exist_ok=True)
+        row = dict(status="active", revisions=[rev], events=[])
+        for n in range(1, 4):
+            old = dict(rev, head=str(n)*40, round=n)
+            saved = dict(old, attempt=n, approved=False, gaps=["[P1] missing"],
+                         causes=[dict(key="proof" if n != 2 else "other", kind="proof")])
+            local.save_round(folder / f"round-{n}.json", saved)
+            row["events"].append(dict(old, kind="code", result="blocked",
+                                      causes=[dict(key="row", kind="defect")]))
+        failed = dict(context=gate.context(self.pr, "review"), owner=1, state="failure")
+        self.previous_status[old["head"]] = [failed, dict(failed, state="pending", id=3)]
+        opts = ("--owner-follow-up", "--reason", "Verify repair", "--packet", str(self.work / f"fourth-{change}"))
+        def save():
+            ledger.write_text(json.dumps({str(self.pr): row}))
+        def refused():
+            save()
+            with patch.object(local, "review") as model, self.assertRaisesRegex(ValueError, "recurring"):
+                self.command("review", *opts)
+            model.assert_not_called()
+            self.assertFalse(self.status)
+            self.assertFalse((folder / "round-4.json").exists())
+        refused()
+        args = argparse.Namespace(kind="diagnosis", round=3, result=None, seconds=None, cause=None,
+                                  note="Independent checks verified both findings. User chose to continue.")
+        with patch.object(flow, "scope", side_effect=lambda key: sorted(
+                [json.loads(p.read_text()) for p in folder.glob("round-*.json")], key=lambda r: r["round"])):
+            for invalid in (dict(round=1), dict(note=" "), dict(result="approved")):
+                with patch.dict(vars(args), invalid), self.assertRaisesRegex(ValueError, "stalled|latest review"):
+                    flow.record(str(self.pr), row, args, 10)
+            flow.record(str(self.pr), row, args, 11)
+            self.assertEqual(flow.summary(str(self.pr), row)["used"], 3)
+        self.assertEqual(row["events"][-1]["keys"], ["proof", "row"])
+        with patch.dict(row["events"][0], note="Changed evidence"):
+            refused()
+        local.save_round(folder / "round-3.json", dict(saved, gaps=["[P1] new evidence"]))
+        refused()
+        local.save_round(folder / "round-3.json", saved)
+        save()
+        with patch.dict(self.previous_status[old["head"]][1], id=8), self.assertRaisesRegex(ValueError, "failed owner"):
+            self.command("plan", *opts)
+        self.command("plan", *opts)
+        self.assertFalse(self.status)
+        verdict = dict(head=self.head, approved=True, analysis="Checked path", gaps=[], notes=[],
+                       coverage=[dict(case="folders/add", observation="Row visible"),
+                                 dict(case="@release/folders", observation="Optimized build")])
+        def review(*args, **kwargs):
+            if change:
+                row["events"][0]["note"] = "Changed while reviewing"
+                save()
+            return verdict
+        with patch.object(local, "review", side_effect=review) as model:
+            if change:
+                with self.assertRaisesRegex(ValueError, "recurring"):
+                    self.command("review", *opts)
+            else:
+                self.command("review", *opts)
+        model.assert_called_once()
+        self.assertEqual(self.status[0]["state"], "failure" if change else "success")
+        if not change:
+            self.assertEqual(self.status[0]["description"], gate.review_stamp(local.REPO, self.pr, self.scope))
+            fresh = json.loads((folder / "round-4.json").read_text())
+            self.assertEqual((fresh["head"], fresh["attempt"], fresh["approved"]),
+                             (self.head, self.status[1]["id"], True))
+        self.assertEqual(json.loads((folder / "round-3.json").read_text()), saved)
 
     def test_cross_round_cause_validation_and_stalls(self):
         def decision(key, kind="proof"):
@@ -758,7 +882,578 @@ class Commands(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "wrong-copy"):
                 local.check_progress([a, middle, dict(a, gaps=["[P1] reworded finding"])])
 
-    def test_progress_repairs_and_hard_stop(self):
+    def test_interleaved_reviews_stall_before_launch_and_publication(self):
+        ledger = local.REVIEW_STATE.parent / "flow/pilot.json"
+        ledger.parent.mkdir()
+        revision = gate.revision(self.data)
+        cause = dict(key="wrong-row", kind="defect")
+        first = dict(revision, round=1, attempt=1, approved=False, gaps=["[P1] row"], causes=[cause])
+        with local.review_history(self.pr) as (folder, _):
+            local.save_round(folder / "round-1.json", first)
+        previous = self.work / "import"
+        previous.write_text(json.dumps(first))
+        def refused(events, *opts):
+            ledger.write_text(json.dumps({str(self.pr): dict(events=events)}))
+            with patch.object(local, "review") as reviewer, self.assertRaisesRegex(ValueError, "ask the user.*wrong-row"):
+                self.command("review", "--packet", str(self.work / "none"), *opts)
+            reviewer.assert_not_called()
+            self.assertFalse(self.status)
+            self.assertEqual([p.name for p in folder.glob("round-*.json")], ["round-1.json"])
+        refused([], "--round", "3", "--previous-verdict", str(previous))
+        refused([dict(revision, kind="dispute", round=1, keys=["wrong-row"])])
+        second = dict(revision, head="d"*40, kind="preflight", round=2, result="blocked", causes=[cause])
+        refused([second])
+        refused([dict(second, causes=[dict(key="other", kind="proof")]), dict(second, round=3, kind="code")])
+
+    def log_decision(self, row, kind, number, key=None, previous=None, imported_round=None):
+        folder = local.REVIEW_STATE / local.REPO / str(self.pr)
+        ledger = local.REVIEW_STATE.parent / "flow/pilot.json"
+        ledger.parent.mkdir(exist_ok=True)
+        args = argparse.Namespace(kind=kind, round=number, result=None, seconds=None, previous_verdict=previous, imported_round=imported_round,
+                                  cause=[("defect", key)] if key else [], note="User specified expected behavior")
+        with patch.object(flow, "scope", return_value=local.read_rounds(folder)):
+            flow.record(str(self.pr), row, args, 10)
+        ledger.write_text(json.dumps({str(self.pr): row}))
+
+    def approve_packet(self, *opts):
+        self.command("plan", *opts)
+        self.assertFalse(self.status)
+        verdict = dict(head=self.head, approved=True, analysis="Checked", gaps=[], notes=[],
+                       coverage=[dict(case="folders/add", observation="Visible row"),
+                                 dict(case="@release/folders", observation="Optimized build")])
+        with patch.object(local, "review", return_value=verdict) as model:
+            self.command("review", *opts)
+        model.assert_called_once()
+        self.assertEqual(self.status[0]["state"], "success")
+
+    def test_legacy_diagnosis_requires_original_pr_and_evidence(self):
+        rev = gate.revision(self.data)
+        code = [dict(rev, kind="code", round=n, causes=[dict(key="row", kind="defect")]) for n in (1, 2, 3)]
+        digest = hashlib.sha256(gate.json_text([str(self.pr), [], code]).encode()).hexdigest()
+        old = dict(kind="diagnosis", diagnosed_round=3, history=digest, keys=["row"], note="Confirmed")
+        records = code + [old]
+        local.check_progress(local.progress_records(records, rev, pr=self.pr))
+        for pr, extra in [(self.pr + 1, []), (self.pr, [dict(rev, kind="dispute", round=3, keys=["row"])])]:
+            with self.assertRaisesRegex(ValueError, "ask the user"):
+                local.check_progress(local.progress_records(records + extra, rev, pr=pr))
+        with patch.dict(code[1], note="Changed"), self.assertRaisesRegex(ValueError, "ask the user"):
+            local.check_progress(local.progress_records(records, rev, pr=self.pr))
+
+    def test_legacy_peer_diagnosis_survives_current_scope_publication(self):
+        rev = gate.revision(self.data)
+        code = [dict(rev, kind="code", round=n, head=self.head if n == 3 else str(n)*40,
+                     result="blocked", note="Peer finding", causes=[dict(key="other" if n == 2 else "row", kind="defect")])
+                for n in (1, 2, 3)]
+        digest = hashlib.sha256(gate.json_text([str(self.pr), [], code]).encode()).hexdigest()
+        old = dict(kind="diagnosis", diagnosed_round=3, history=digest, keys=["row"], note="Confirmed")
+        ledger = local.REVIEW_STATE.parent / "flow/pilot.json"
+        ledger.parent.mkdir()
+        ledger.write_text(json.dumps({str(self.pr): dict(events=code + [old], revisions=[dict(rev, head=e["head"]) for e in code])}))
+        self.approve_packet("--packet", str(self.work / "scope"))
+        with local.review_history(self.pr) as (folder, last):
+            self.assertEqual(last["round"], 3)
+            history = local.read_rounds(folder) + code + [old]
+        local.check_progress(local.progress_records(history, rev, pr=self.pr))
+        with patch.dict(code[0], note="changed"), self.assertRaisesRegex(ValueError, "ask the user"):
+            local.check_progress(local.progress_records(history, rev, pr=self.pr))
+        self.assertEqual(local.pilot_entry(self.pr)["events"], code + [old])
+
+    def test_prior_round_based_diagnosis_preserves_exact_findings(self):
+        rev = gate.revision(self.data)
+        findings = [dict(rev, round=n, kind="code", result="blocked", causes=[dict(key=k, kind="proof")])
+                    for n, k in enumerate(("unrelated", "row"), 1)]
+        findings.append(dict(rev, kind="dispute", round=2, keys=["row"]))
+        evidence = sorted(gate.json_text(r) for r in findings)
+        digest = hashlib.sha256(gate.json_text(evidence).encode()).hexdigest()
+        old = dict(rev, kind="diagnosis", round=2, history=digest, keys=[], disputes=["row"], note="Confirmed")
+        local.check_progress(findings + [old])
+        with patch.dict(findings[1], note="changed"), self.assertRaisesRegex(ValueError, "ask the user"):
+            local.check_progress(findings + [old])
+
+    def test_new_unrelated_scope_finding_does_not_reopen_peer_dispute(self):
+        rev = gate.revision(self.data)
+        peer = dict(rev, kind="code", round=1, result="blocked", causes=[dict(key="row", kind="defect")])
+        row = dict(status="active", revisions=[rev], events=[peer])
+        self.log_decision(row, "dispute", 1, "row")
+        self.log_decision(row, "diagnosis", 1)
+        opts = ("--packet", str(self.work / "first"))
+        self.command("plan", *opts)
+        rejection = dict(head=self.head, approved=False, gaps=["[P1] other"], notes=[], coverage=[],
+                         causes=[dict(key="other", kind="proof")])
+        with patch.object(local, "review", return_value=rejection), self.assertRaisesRegex(ValueError, "did not approve"):
+            self.command("review", *opts)
+        self.previous_status = {self.head: self.status}
+        self.status = []
+        self.data["head"]["sha"] = self.head = "2"*40
+        self.approve_packet("--packet", str(self.work / "second"))
+        self.assertEqual(local.pilot_entry(self.pr)["events"], row["events"])
+
+    def test_peer_disputes_require_an_exact_decision_before_scope(self):
+        rev = gate.revision(self.data)
+        event = dict(rev, kind="code", round=1, result="blocked", note="Both disputed",
+                     causes=[dict(key=k, kind="defect") for k in ("row", "path")])
+        row = dict(status="active", revisions=[rev], events=[event])
+        opts = ("--packet", str(self.work / "scope"))
+        for key in ("row", "path"):
+            self.log_decision(row, "dispute", 1, key)
+            with patch.object(local, "review") as model, self.assertRaisesRegex(ValueError, "ask the user.*" + key):
+                self.command("review", *opts)
+            model.assert_not_called()
+            self.assertFalse(self.status)
+            with local.review_history(self.pr) as (_, last):
+                self.assertIsNone(last)
+            self.log_decision(row, "diagnosis", 1)
+        self.approve_packet(*opts)
+
+    def test_handoff_cannot_hide_prior_dispute(self):
+        rev = gate.revision(self.data)
+        event = dict(rev, kind="code", round=1, result="blocked", note="Disputed",
+                     causes=[dict(key="row", kind="defect")])
+        row = dict(status="active", revisions=[rev], events=[event])
+        with local.review_history(self.pr) as (folder, _):
+            local.save_round(folder / "round-1.json", dict(rev, round=1, attempt=1, approved=True, gaps=[]))
+        self.log_decision(row, "dispute", 1, "row")
+        prior = self.work / "prior"
+        prior.write_text(json.dumps(dict(approved=False, gaps=["[P1] proof"], causes=[dict(key="path", kind="proof")])))
+        opts = ("--round", "3", "--previous-verdict", str(prior), "--packet", str(self.work / "scope"))
+        with self.assertRaisesRegex(ValueError, "ask the user.*row"):
+            self.command("plan", *opts)
+        self.assertFalse(self.status)
+        self.log_decision(row, "diagnosis", 1)
+        self.approve_packet(*opts)
+
+    def test_imported_repeat_shares_round_with_code(self):
+        for later in (False, True):
+            with self.subTest(later=later):
+                self.pr += 1
+                self.status = []
+                self.imported_repeat(later)
+
+    def imported_repeat(self, later):
+        rev = gate.revision(self.data)
+        prior = dict(rev, approved=False, gaps=["[P1] proof"], causes=[dict(key="path", kind="proof")])
+        with local.review_history(self.pr) as (folder, _):
+            local.save_round(folder / "round-1.json", dict(prior, round=1, attempt=1))
+        event = dict(rev, head="a"*40, kind="code", round=2, result="blocked", note="Peer",
+                     causes=[dict(key="row", kind="defect")])
+        # The pilot can still be on H2 while the runner plans H3.
+        row = dict(status="active", revisions=[dict(rev, head=event["head"])], events=[event])
+        ledger = local.REVIEW_STATE.parent / "flow/pilot.json"
+        if later:
+            row["revisions"].append(rev)
+            row["events"].append(dict(rev, kind="preflight", round=3, result="blocked", note="New cause",
+                                      causes=[dict(key="other", kind="proof")]))
+        ledger.parent.mkdir(exist_ok=True)
+        ledger.write_text(json.dumps({str(self.pr): row}))
+        previous = self.work / "prior"
+        imported = dict(prior, head=event["head"], gaps=["[P1] reworded"])
+        if later:
+            imported.update(gaps=imported["gaps"] + ["[P1] another issue"],
+                            causes=prior["causes"] + [dict(key="other", kind="proof")])
+        previous.write_text(json.dumps(imported))
+        opts = ("--round", "3", "--previous-verdict", str(previous), "--packet", str(self.work / f"scope-{later}"))
+        with self.assertRaisesRegex(ValueError, "ask the user.*path"):
+            self.command("plan", *opts)
+        with self.assertRaisesRegex(ValueError, "No stalled"):
+            self.log_decision(row, "diagnosis", 2)
+        self.log_decision(row, "diagnosis", 2, previous=previous)
+        if later:
+            with self.assertRaisesRegex(ValueError, "ask the user.*other"):
+                self.command("plan", *opts)
+            self.assertFalse(self.status)
+            self.log_decision(row, "diagnosis", 3, previous=previous, imported_round=2)
+            self.assertEqual(row["events"][-1]["keys"], ["other"])
+            self.assertEqual(row["events"][1]["round"], 3)
+        self.render = lambda goal, *_, **kw: gate.json_text(kw)
+        self.approve_packet(*opts)
+        self.assertIn("[P1] reworded", Path(opts[-1]).read_text())
+        self.assertEqual(local.read_rounds(folder)[1]["gaps"], imported["gaps"])
+        self.assertEqual(local.pilot_entry(self.pr)["events"][0], event)
+        self.assertEqual(local.read_rounds(folder)[1]["causes"], imported["causes"])
+
+    def test_rejected_early_sync_remains_a_source_through_publication(self):
+        rev = gate.revision(self.data)
+        with local.review_history(self.pr) as (folder, _):
+            for n in range(1, 4):
+                local.save_round(folder / f"round-{n}.json", dict(rev, round=n, head=str(n)*40, attempt=n,
+                    approved=n == 1, owner_sync=n == 2, sync_repair=n == 3,
+                    gaps=[] if n == 1 else ["[P1] missing"], causes=[] if n == 1 else [dict(key=f"path-{n}", kind="proof")]))
+        failed = dict(context=gate.context(self.pr, "review"), owner=1, state="failure")
+        self.previous_status = {str(n)*40: [failed, dict(failed, state="pending", id=n)] for n in (2, 3)}
+        second = self.previous_status["2"*40][1]
+        opts = ("--packet", str(self.work / "repair"))
+        with patch.dict(second, id=9), self.assertRaisesRegex(ValueError, "round 2"):
+            self.command("plan", *opts)
+        self.command("plan", *opts)
+        def supersede(*args, **kwargs):
+            second["id"] = 9
+            return dict(head=self.head, approved=True, analysis="Verified", gaps=[], notes=[],
+                        coverage=[dict(case="folders/add", observation="Visible row"),
+                                  dict(case="@release/folders", observation="Optimized build")])
+        with patch.object(local, "review", side_effect=supersede), self.assertRaisesRegex(ValueError, "round 2"):
+            self.command("review", *opts)
+        self.assertEqual([s["state"] for s in self.status], ["failure", "pending"])
+
+    def test_scoped_peer_before_timeout_allows_first_assessment_on_repair(self):
+        rev = dict(gate.revision(self.data), requires_scope=True)
+        peer = dict(rev, kind="code", round=1, result="blocked", note="Peer",
+                    causes=[dict(key="missing-row", kind="proof")])
+        ledger = local.REVIEW_STATE.parent / "flow/pilot.json"
+        ledger.parent.mkdir()
+        row = dict(revisions=[rev], events=[peer])
+        ledger.write_text(json.dumps({str(self.pr): row}))
+        opts = ("--packet", str(self.work / "timeout"))
+        self.command("plan", *opts)
+        with patch.object(local, "review", side_effect=TimeoutError), self.assertRaises(TimeoutError):
+            self.command("review", *opts)
+        self.previous_status = {self.head: self.status}
+        self.status = []
+        self.data["head"]["sha"] = self.head = "d"*40
+        row["revisions"].append(gate.revision(self.data))
+        ledger.write_text(json.dumps({str(self.pr): row}))
+        packet = self.work / "repair"
+        self.render = Mock(return_value="Full review")
+        self.approve_packet("--packet", str(packet))
+        self.assertEqual(self.render.call_args.kwargs, dict(review_round=1, prior_gaps=()))
+        self.assertIn("missing-row", packet.read_text())
+        self.assertEqual(local.pilot_entry(self.pr)["events"], [peer])
+        with local.review_history(self.pr) as (folder, _):
+            self.assertEqual([r["round"] for r in local.read_rounds(folder)], [2])
+
+        # The same peer must still account for the missing first scope file
+        # when a later scoped repair verifies the full chain.
+        third = dict(rev, head="3"*40, round=3, approved=False, gaps=["[P1] proof"], attempt=3)
+        local.save_round(folder / "round-3.json", third)
+        failed = dict(context=gate.context(self.pr, "review"), owner=1, state="failure")
+        self.previous_status[third["head"]] = [failed, dict(failed, state="pending", id=3)]
+        self.data["head"]["sha"] = self.head = "4"*40
+        self.status = []
+        self.approve_packet("--packet", str(self.work / "fourth"))
+        self.assertEqual([r["round"] for r in local.read_rounds(folder)], [2, 3, 4])
+
+    def test_full_carry_before_unscoped_third_round(self):
+        rev = gate.revision(self.data)
+        old = dict(rev, head="3"*40, requires_scope=False)
+        event = dict(old, kind="code", round=3, result="blocked", note="Peer",
+                     causes=[dict(key="row", kind="defect")])
+        ledger = local.REVIEW_STATE.parent / "flow/pilot.json"
+        ledger.parent.mkdir()
+        carry = dict(kind="carry", round=2, note="Both prior reviews")
+        for item in (dict(carry, note=""), carry):
+            ledger.write_text(json.dumps({str(self.pr): dict(revisions=[old, rev], events=[item, event])}))
+            opts = ("--packet", str(self.work / "scope"))
+            if not item["note"]:
+                with self.assertRaisesRegex(ValueError, "two carried"):
+                    self.command("plan", *opts)
+                continue
+            self.approve_packet(*opts)
+            self.assertEqual(local.pilot_entry(self.pr)["events"], [carry, event])
+            with local.review_history(self.pr) as (folder, _):
+                self.assertEqual([r["round"] for r in local.read_rounds(folder)], [4])
+
+    def test_early_return_to_scope_after_code_only_repair(self):
+        rev = gate.revision(self.data)
+        with local.review_history(self.pr) as (folder, _):
+            first = dict(rev, round=1, head="1"*40, attempt=1, approved=False, gaps=["[P1] previous"])
+            local.save_round(folder / "round-1.json", first)
+        old = dict(rev, head="2"*40, requires_scope=False)
+        event = dict(old, kind="code", round=2, result="blocked", note="Peer",
+                     causes=[dict(key="restore-row", kind="defect")])
+        ledger = local.REVIEW_STATE.parent / "flow/pilot.json"
+        ledger.parent.mkdir()
+        ledger.write_text(json.dumps({str(self.pr): dict(revisions=[old, rev], events=[event])}))
+        self.render = Mock(return_value="Full review")
+        packet = self.work / "scope"
+        self.approve_packet("--packet", str(packet))
+        self.assertEqual(self.render.call_args.kwargs, dict(review_round=1, prior_gaps=()))
+        self.assertIn("restore-row", packet.read_text())
+        self.assertEqual(local.read_rounds(folder)[0], first)
+        self.assertEqual(local.read_rounds(folder)[1]["round"], 3)
+        self.assertEqual(local.pilot_entry(self.pr)["events"], [event])
+
+    def test_early_code_only_approval_requires_verified_sync(self):
+        rev = gate.revision(self.data)
+        revisions = [dict(rev, head=str(n)*40, requires_scope=False) for n in range(1, 4)]
+        events = [dict(old, kind="code", round=n, result="blocked", note="Peer",
+                       causes=[dict(key=f"row-{n}", kind="defect")]) for n, old in enumerate(revisions, 1)]
+        events[1].update(result="approved", causes=[])
+        ledger = local.REVIEW_STATE.parent / "flow/pilot.json"
+        ledger.parent.mkdir()
+        def save():
+            legacy = dict(revisions[1])
+            del legacy["requires_scope"]
+            ledger.write_text(json.dumps({str(self.pr): dict(revisions=[legacy] + revisions + [rev], events=events)}))
+        save()
+        opts = ("--packet", str(self.work / "scope"))
+        with self.assertRaisesRegex(ValueError, "unchanged approved"):
+            self.command("plan", *opts)
+        self.assertFalse(self.status)
+        revisions[1]["base"] = events[1]["base"] = "a"*40
+        save()
+        self.tree = Mock(sha=self.head)
+        self.tree.git.side_effect = lambda op, *args: args[0] if op == "merge-base" else ""
+        self.tree.raw.side_effect = lambda *args: str(args).encode()
+        with self.assertRaisesRegex(ValueError, "unchanged approved"):
+            self.command("plan", *opts)
+        self.tree.raw.side_effect = lambda *args: b"new" if args[-1].endswith(self.head) else b"old"
+        self.approve_packet(*opts)
+        self.assertEqual(local.pilot_entry(self.pr)["events"], events)
+
+    def test_code_only_history_keeps_approved_sync_source(self):
+        rev = gate.revision(self.data)
+        revisions = [dict(rev, head=str(n)*40, base="a"*40 if n < 5 else rev["base"],
+                          requires_scope=False) for n in range(1, 6)]
+        events = [dict(old, kind="code", round=n, result="blocked", note="Peer",
+                       causes=[dict(key=f"row-{n}", kind="defect")]) for n, old in enumerate(revisions, 1)]
+        events[3].update(result="approved", causes=[])
+        ledger = local.REVIEW_STATE.parent / "flow/pilot.json"
+        ledger.parent.mkdir()
+        ledger.write_text(json.dumps({str(self.pr): dict(revisions=revisions + [rev], events=events)}))
+        opts = ("--packet", str(self.work / "scope"))
+        with self.assertRaisesRegex(ValueError, "unchanged approved"):
+            self.command("plan", *opts)
+        self.render = Mock(return_value="Full review")
+        self.tree = Mock(sha=self.head)
+        self.tree.git.side_effect = lambda op, *args: args[0] if op == "merge-base" else ""
+        self.tree.raw.side_effect = lambda *args: b"new" if args[-1].endswith(self.head) else b"old"
+        self.approve_packet(*opts)
+        self.tree.git.assert_any_call("merge-base", revisions[3]["base"], revisions[4]["base"])
+        self.tree.git.assert_any_call("merge-base", revisions[4]["base"], revisions[4]["head"])
+        self.assertEqual(local.pilot_entry(self.pr)["events"], events)
+        self.assertIn("row-5", Path(opts[-1]).read_text())
+        self.assertEqual(self.render.call_args.kwargs["review_round"], 1)
+        with local.review_history(self.pr) as (_, last):
+            self.assertEqual(last["round"], 6)
+
+    def test_code_only_blocker_cannot_hide_partial_carry_or_reused_head(self):
+        rev = gate.revision(self.data)
+        old = dict(rev, head="3"*40, requires_scope=False)
+        event = dict(old, kind="code", round=3, result="blocked", note="Peer",
+                     causes=[dict(key="row", kind="defect")])
+        ledger = local.REVIEW_STATE.parent / "flow/pilot.json"
+        ledger.parent.mkdir()
+        partial = [dict(kind="carry", round=1, note="One only"),
+                   dict(rev, kind="code", head="2"*40, round=2, result="approved", note="Peer")]
+        for prefix in (partial, []):
+            ledger.write_text(json.dumps({str(self.pr): dict(revisions=[old, rev], events=prefix + [event])}))
+            if not prefix:
+                with local.review_history(self.pr) as (folder, _):
+                    for n in (1, 2):
+                        local.save_round(folder / f"round-{n}.json", dict(rev, round=n, attempt=n,
+                            head=self.head if n == 1 else "2"*40, approved=False, gaps=["[P1] missing"]))
+            with self.assertRaisesRegex(ValueError, "completed scope" if prefix else "new head"):
+                self.command("plan", "--packet", str(self.work / "scope"))
+            self.assertFalse(self.status)
+
+    def test_return_to_scope_after_code_only_repair(self):
+        rev = gate.revision(self.data)
+        with local.review_history(self.pr) as (folder, _):
+            for n in range(1, 4):
+                local.save_round(folder / f"round-{n}.json", dict(rev, round=n, head=str(n)*40, attempt=n,
+                    approved=False, gaps=["[P1] missing"]))
+        failed = dict(context=gate.context(self.pr, "review"), owner=1, state="failure")
+        self.previous_status = {"3"*40: [failed, dict(failed, state="pending", id=3)]}
+        old = dict(rev, head="4"*40, requires_scope=False)
+        event = dict(old, kind="code", round=4, result="blocked", note="Peer",
+                     causes=[dict(key="row", kind="defect")])
+        ledger = local.REVIEW_STATE.parent / "flow/pilot.json"
+        ledger.parent.mkdir()
+        opts = ("--packet", str(self.work / "scope"))
+        def save(source, peer):
+            ledger.write_text(json.dumps({str(self.pr): dict(revisions=[source, rev], events=[peer])}))
+        for source, peer in [(dict(old, requires_scope=True), event), (old, dict(event, intent="other")),
+                             (old, dict(event, result="approved")), (old, dict(event, causes=[]))]:
+            save(source, peer)
+            with self.assertRaises(ValueError):
+                self.command("plan", *opts)
+        save(old, event)
+        with patch.dict(self.previous_status["3"*40][1], id=9), self.assertRaisesRegex(ValueError, "round 3"):
+            self.command("plan", *opts)
+        self.render = Mock(return_value="Full review")
+        self.approve_packet(*opts)
+        self.assertEqual(self.render.call_args.kwargs["review_round"], 1)
+        self.assertIn("row", Path(opts[-1]).read_text())
+        self.assertEqual([r["round"] for r in local.read_rounds(folder)], [1, 2, 3, 5])
+        self.assertEqual(local.pilot_entry(self.pr)["events"], [event])
+
+    def test_early_sync_falls_back_to_full_review_on_new_goal_or_missing_old_tree(self):
+        old = dict(gate.revision(self.data), head="d"*40, base="e"*40, round=1,
+                   approved=True, gaps=[], attempt=2)
+        self.render = Mock(return_value="Full review")
+        with local.review_history(self.pr) as (folder, _):
+            local.save_round(folder / "round-1.json", old)
+        with patch.object(local, "patch_changes", side_effect=subprocess.CalledProcessError(1, "git")):
+            self.command("plan", "--packet", str(self.work / "fresh"))
+            self.assertEqual(self.render.call_args.kwargs["review_round"], 1)
+        self.data["title"] = "Revised goal"
+        for n, record in enumerate([old, dict(old, round=2, owner_sync=True, approved=False, gaps=["old"])]):
+            local.save_round(folder / f"round-{n+1}.json", record)
+            with patch.object(local, "patch_changes", side_effect=AssertionError("Attempted stale sync")):
+                path = self.work / f"fresh-{n}"
+                self.command("plan", "--packet", str(path))
+                self.assertEqual(path.read_text(), "Full review")
+                self.assertEqual(self.render.call_args.kwargs["review_round"], 1)
+
+        rejection = dict(head=self.head, approved=False, gaps=["[P1] new issue"], notes=[], coverage=[],
+                         causes=[dict(key="new-finding", kind="proof")])
+        with patch.object(local, "review", return_value=rejection), self.assertRaisesRegex(ValueError, "did not approve"):
+            self.command("review", "--packet", str(path))
+        self.previous_status = {self.head: self.status}
+        pending = self.status[1]
+        self.status = []
+        self.data["head"]["sha"] = self.head = "4"*40
+        opts = ("--packet", str(self.work / "fourth"))
+        with patch.dict(pending, id=123), self.assertRaisesRegex(ValueError, "round 3"):
+            self.command("plan", *opts)
+        self.approve_packet(*opts)
+        history = local.read_rounds(folder)
+        self.assertEqual(history[:2], [old, record])
+        self.assertEqual([r["approved"] for r in history[2:]], [False, True])
+
+    def test_old_goal_peer_before_revised_scope_rejection(self):
+        original = gate.revision(self.data)
+        first = dict(original, round=1, head="1"*40, attempt=1, approved=False, gaps=["[P1] first"])
+        with local.review_history(self.pr) as (folder, _):
+            local.save_round(folder / "round-1.json", first)
+        old = dict(original, head="2"*40, requires_scope=False)
+        event = dict(old, kind="code", round=2, result="blocked", note="Peer",
+                     causes=[dict(key="old-goal", kind="defect")])
+        self.data["title"] = "Revised goal"
+        rev = gate.revision(self.data)
+        ledger = local.REVIEW_STATE.parent / "flow/pilot.json"
+        ledger.parent.mkdir()
+        row = dict(revisions=[old, rev], events=[event])
+        ledger.write_text(json.dumps({str(self.pr): row}))
+        self.render = Mock(return_value="Full review")
+        packet = self.work / "third"
+        self.command("plan", "--packet", str(packet))
+        self.assertEqual(self.render.call_args.kwargs["review_round"], 1)
+        self.assertNotIn("old-goal", packet.read_text())
+        rejection = dict(head=self.head, approved=False, gaps=["[P1] revised issue"], notes=[], coverage=[],
+                         causes=[dict(key="new-finding", kind="proof")])
+        with patch.object(local, "review", return_value=rejection), self.assertRaisesRegex(ValueError, "did not approve"):
+            self.command("review", "--packet", str(packet))
+        self.previous_status = {self.head: self.status}
+        pending = self.status[1]
+        self.status = []
+        self.data["head"]["sha"] = self.head = "4"*40
+        opts = ("--packet", str(self.work / "fourth"))
+        with patch.dict(pending, id=123), self.assertRaisesRegex(ValueError, "round 3"):
+            self.command("plan", *opts)
+        self.approve_packet(*opts)
+        self.assertEqual(local.pilot_entry(self.pr), row)
+        history = local.read_rounds(folder)
+        self.assertEqual(history[0], first)
+        self.assertEqual([(r["round"], r["approved"]) for r in history], [(1, False), (3, False), (4, True)])
+
+    def test_scope_rejection_separates_nonadjacent_peer_reviews(self):
+        rev = gate.revision(self.data)
+        second = dict(rev, head="2"*40, round=2, attempt=2, approved=False, gaps=["[P1] missing"])
+        with local.review_history(self.pr) as (folder, _):
+            local.save_round(folder / "round-2.json", second)
+        revisions = [dict(rev, head=str(n)*40, requires_scope=False) for n in (1, 3)]
+        events = [dict(revisions[0], kind="code", round=1, result="approved", note="Verified"),
+                  dict(revisions[1], kind="code", round=3, result="blocked", note="Peer",
+                       causes=[dict(key="new-blocker", kind="defect")])]
+        ledger = local.REVIEW_STATE.parent / "flow/pilot.json"
+        ledger.parent.mkdir()
+        ledger.write_text(json.dumps({str(self.pr): dict(revisions=revisions + [rev], events=events)}))
+        self.render = Mock(return_value="Full review")
+        packet = self.work / "fourth"
+        self.approve_packet("--packet", str(packet))
+        self.assertEqual(self.render.call_args.kwargs["review_round"], 1)
+        self.assertIn("new-blocker", packet.read_text())
+        self.assertEqual(local.pilot_entry(self.pr)["events"], events)
+        self.assertEqual(local.read_rounds(folder)[0], second)
+        self.assertEqual(local.read_rounds(folder)[1]["round"], 4)
+
+    def test_early_peer_approval_before_new_scope_rejection(self):
+        rev = gate.revision(self.data)
+        with local.review_history(self.pr) as (folder, _):
+            for n in (1, 3):
+                local.save_round(folder / f"round-{n}.json", dict(rev, round=n, head=str(n)*40,
+                                 attempt=n, approved=False, gaps=["[P1] missing"]))
+        old = dict(rev, head="2"*40, requires_scope=False)
+        event = dict(old, kind="code", round=2, result="approved", note="Checked")
+        ledger = local.REVIEW_STATE.parent / "flow/pilot.json"
+        ledger.parent.mkdir()
+        ledger.write_text(json.dumps({str(self.pr): dict(revisions=[old, rev], events=[event])}))
+        failed = dict(context=gate.context(self.pr, "review"), owner=1, state="failure")
+        self.previous_status = {"3"*40: [failed, dict(failed, state="pending", id=3)]}
+        self.approve_packet("--packet", str(self.work / "fourth"))
+        self.assertEqual(local.pilot_entry(self.pr)["events"], [event])
+
+    def test_early_approved_sync_does_not_hide_later_rejection(self):
+        rev = gate.revision(self.data)
+        with local.review_history(self.pr) as (folder, _):
+            for n in range(1, 4):
+                local.save_round(folder / f"round-{n}.json", dict(rev, round=n, head=str(n)*40, attempt=n,
+                    approved=n != 3, owner_sync=n == 2, gaps=[] if n != 3 else ["[P1] missing"]))
+        failed = dict(context=gate.context(self.pr, "review"), owner=1, state="failure")
+        self.previous_status = {"3"*40: [failed, dict(failed, state="pending", id=3)]}
+        packet = self.work / "repair"
+        self.command("plan", "--packet", str(packet))
+        self.assertIn("Focused follow-up round 4", packet.read_text())
+        self.assertFalse(self.status)
+
+    def test_approved_scope_can_follow_exact_blocked_code_or_preflight(self):
+        for kind in ("code", "preflight"):
+            with self.subTest(kind=kind):
+                self.pr += 1
+                self.status = []
+                self.check_split_decision(kind)
+
+    def check_split_decision(self, kind):
+        old = dict(self.scope, head="3"*40)
+        with local.review_history(self.pr) as (directory, _):
+            for n in (1, 2, 3):
+                local.save_round(directory / f"round-{n}.json", dict(old, head=str(n)*40, round=n, attempt=n,
+                                 approved=n == 3, gaps=[] if n == 3 else ["old gap"]))
+        ledger = local.REVIEW_STATE.parent / "flow/pilot.json"
+        ledger.parent.mkdir(exist_ok=True)
+        block = dict(old, kind=kind, round=3, result="blocked", note="private note",
+                     causes=[dict(key="path-separator", kind="defect")])
+        def save(event):
+            ledger.write_text(json.dumps({str(self.pr): dict(revisions=[old], events=[event])}))
+        success = dict(context=gate.context(self.pr, "review"), owner=1, state="success",
+                       description=gate.review_stamp(local.REPO, self.pr, old))
+        pending = dict(success, state="pending", id=3)
+        self.previous_status = {old["head"]: [success, pending]}
+        packet = self.work / kind
+        opts = ("--packet", str(packet))
+        for change in (dict(base="wrong"), dict(head="wrong"), dict(intent="changed"), dict(target="other"),
+                       dict(round=2), dict(causes=[]), dict(result="approved"), dict(note=" ")):
+            save(dict(block, **change))
+            with self.assertRaises(ValueError):
+                self.command("plan", *opts)
+            self.assertFalse(packet.exists())
+        save(block)
+        with patch.dict(success, description="other"), self.assertRaisesRegex(ValueError, "matching independent"):
+            self.command("plan", *opts)
+        with patch.object(local, "patch_changes", return_value=b"same"), self.assertRaisesRegex(ValueError, "changed PR diff"):
+            self.command("plan", *opts)
+        self.command("plan", *opts)
+        self.assertIn("path-separator", packet.read_text())
+        self.assertNotIn("private note", packet.read_text())
+        self.assertFalse(self.status)
+        def decide(*args, **kwargs):
+            if kind == "preflight":
+                pending["id"] += 1
+            return dict(head=self.head, approved=True, analysis="Verified", gaps=[], notes=[], causes=[],
+                        coverage=[dict(case="folders/add", observation="Row visible"),
+                                  dict(case="@release/folders", observation="Optimized build")])
+        with patch.object(local, "review", side_effect=decide) as reviewer:
+            if kind == "preflight":
+                with self.assertRaisesRegex(ValueError, "matching independent"):
+                    self.command("review", *opts)
+            else:
+                self.command("review", *opts)
+        reviewer.assert_called_once()
+        self.assertEqual(reviewer.call_args.kwargs["review_round"], 4)
+        self.assertEqual(self.status[0]["state"], "success" if kind == "code" else "failure")
+        self.assertTrue(json.loads((directory / "round-4.json").read_text())["approved"])
+
+    def test_progress_repairs_continue_through_double_digits(self):
         rev = gate.revision(self.data)
         folder = local.REVIEW_STATE / local.REPO / str(self.pr)
         folder.mkdir(parents=True)
@@ -766,7 +1461,7 @@ class Commands(unittest.TestCase):
         patches = patch.object(local, "patch_changes", side_effect=lambda _, r: r["head"])
         patches.start()
         self.addCleanup(patches.stop)
-        for n in range(1, 9):
+        for n in range(1, 12):
             old = str(n) * 40
             failed = dict(context=gate.context(self.pr, "review"), owner=1, state="failure")
             self.previous_status[old] = [failed, dict(failed, id=n, state="pending")]
@@ -782,10 +1477,6 @@ class Commands(unittest.TestCase):
                 continue
             packet = self.work / f"follow-{n}"
             opts = ("--owner-follow-up", "--reason", "Verify repair", "--packet", str(packet))
-            if n == 8:
-                with self.assertRaisesRegex(ValueError, "No further"):
-                    self.command("plan", *opts)
-                break
             local.save_round(path, dict(record, causes=[dict(key=f"path-{n-2}", kind="proof")]))
             with self.assertRaisesRegex(ValueError, "recurring"):
                 self.command("plan", *opts)
@@ -835,7 +1526,10 @@ class Commands(unittest.TestCase):
                 if n in (5, 6):
                     superseded["id"] += 1
                 return verdict
-            with patch.object(local, "review", side_effect=decide):
+            def cli(command, *, input, **kwargs):
+                self.assertEqual(input, packet.read_text())
+                command[command.index("--output-last-message") + 1].write_text(json.dumps(decide()))
+            with patch.object(subprocess, "run", side_effect=cli) as process:
                 if n in (5, 6):
                     with self.assertRaisesRegex(ValueError, "failed owner"):
                         self.command("review", *opts)
@@ -843,7 +1537,8 @@ class Commands(unittest.TestCase):
                     superseded["id"] -= 1
                 else:
                     self.command("review", *opts)
-                    self.assertEqual(self.status[0]["state"], "success")
+                    self.assertEqual(self.status[0]["description"], gate.review_stamp(local.REPO, self.pr, self.scope))
+            process.assert_called_once()
             saved = json.loads((folder / f"round-{n+1}.json").read_text())
             self.assertTrue(saved["progress_repair"])
             self.assertEqual(saved["coverage"], verdict["coverage"])
@@ -932,7 +1627,7 @@ class Commands(unittest.TestCase):
             self.data["head"]["sha"] = self.head = head
             local.save_round(directory / "round-3.json", dict(record, **change))
             with self.subTest(head=head, change=change), patch.object(local, "review") as reviewer, \
-                    self.assertRaisesRegex(ValueError, "rejected third review"):
+                    self.assertRaisesRegex(ValueError, "recorded blocker"):
                 self.command("review", *opts)
             reviewer.assert_not_called()
             self.assertFalse(self.status)
@@ -952,7 +1647,7 @@ class Commands(unittest.TestCase):
         self.render = Mock(return_value="full packet")
         self.command("plan", "--packet", str(packet))
         self.assertEqual(self.render.call_args.kwargs["review_round"], 1)
-        rejection = dict(head=self.head, approved=False, gaps=["[P1] missing path"], notes=[], coverage=[])
+        rejection = dict(head=self.head, approved=False, gaps=["[P1] missing path"], causes=[dict(key="path", kind="proof")], notes=[], coverage=[])
         with patch.object(local, "review", return_value=rejection), self.assertRaisesRegex(ValueError, "did not approve"):
             self.command("review", "--packet", str(packet))
         self.previous_status = {self.head: self.status}
@@ -968,10 +1663,16 @@ class Commands(unittest.TestCase):
         original = (directory / "round-3.json").read_bytes()
         packet = self.work / "fourth"
         opts = ("--owner-follow-up", "--reason", "Check repaired path", "--packet", str(packet))
-        with self.assertRaisesRegex(ValueError, "limited to 3"):
+        row["status"] = "active"
+        self.log_decision(row, "dispute", 3, "path")
+        with self.assertRaisesRegex(ValueError, "ask the user.*path"):
             self.command("plan", "--packet", str(packet))
+        self.log_decision(row, "diagnosis", 3)
+        self.command("plan", "--packet", str(packet))
+        self.assertIn("Focused follow-up", packet.read_text())
+        packet.unlink()
         self.command("plan", *opts)
-        self.assertEqual(self.render.call_args.kwargs, dict(review_round=3, prior_gaps=("[P1] missing path",)))
+        self.assertEqual(self.render.call_args.kwargs, dict(review_round=4, prior_gaps=("[P1] missing path",)))
         self.assertIn("carried code reviews", packet.read_text())
         self.assertNotIn(row["events"][0]["note"], packet.read_text())
         self.assertFalse(self.status)
@@ -1134,7 +1835,7 @@ class Commands(unittest.TestCase):
         self.assertEqual([s["state"] for s in self.status], ["success", "pending"])
         self.assertEqual(json.loads(destination.read_bytes())["owner_follow_up"], "Verify final repair")
         packet.unlink()
-        with self.assertRaisesRegex(ValueError, "No further"):
+        with self.assertRaisesRegex(ValueError, "No further|recorded blocker|tracked repair"):
             self.command("plan", *opts)
 
     def test_final_repair_requires_a_matching_rejection_without_terminal(self):
@@ -1178,12 +1879,13 @@ class Commands(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.command("plan", *opts)
         self.previous_status[old] = [failed, pending]
-        with self.assertRaisesRegex(ValueError, "limited to 3"):
-            self.command("plan", "--packet", str(packet))
+        self.command("plan", "--packet", str(packet))
+        self.assertIn("Focused follow-up", packet.read_text())
+        packet.unlink()
         history = {p: p.read_bytes() for p in directory.glob("round-*.json")}
         self.render = Mock(return_value="review input")
         self.command("plan", *opts)
-        self.assertEqual(self.render.call_args.kwargs, dict(review_round=3, prior_gaps=("missing path",)))
+        self.assertEqual(self.render.call_args.kwargs, dict(review_round=5, prior_gaps=("missing path",)))
         self.assertIn("round 5", packet.read_text())
         self.assertFalse(self.status)
         self.assertFalse((directory / "round-5.json").exists())
@@ -1214,7 +1916,7 @@ class Commands(unittest.TestCase):
         self.data["head"]["sha"] = self.head = "e"*40
         for approved in (True, False):
             local.save_round(directory / "round-5.json", dict(fifth, approved=approved, gaps=[] if approved else ["path"]))
-            with self.assertRaisesRegex(ValueError, "No further"):
+            with self.assertRaisesRegex(ValueError, "No further|recorded blocker|tracked repair"):
                 self.command("plan", *opts)
 
     def test_sync_requires_advanced_base_and_identical_raw_changes(self):
@@ -1229,7 +1931,7 @@ class Commands(unittest.TestCase):
         tree.git.side_effect = lambda *args: "other"
         with self.assertRaisesRegex(ValueError, "advanced target"):
             local.sync_source(old, 6, self.scope, tree, [])
-        for change in (dict(approved=False), dict(owner_sync=True), dict(intent="changed"),
+        for change in (dict(approved=False), dict(override_sync=True), dict(intent="changed"),
                        dict(target="other"), dict(base=self.scope["base"]), dict(pending=True)):
             with self.assertRaisesRegex(ValueError, "prior independent"):
                 local.sync_source(dict(old, **change), 6, self.scope, tree, [])
@@ -1357,7 +2059,7 @@ class Commands(unittest.TestCase):
         self.command("plan", "--packet", str(self.work / "same"))
         self.assertFalse(self.status)
         for changed in (dict(title="New goal"), dict(head=dict(sha="2"*40))):
-            with patch.dict(self.data, changed), self.assertRaisesRegex(ValueError, "limited to 3"):
+            with patch.dict(self.data, changed), self.assertRaisesRegex(ValueError, "preceding completed"):
                 self.command("plan", "--packet", str(self.work / "later"))
 
     def test_interrupted_round_and_failed_decision_storage(self):
@@ -1544,18 +2246,18 @@ class Commands(unittest.TestCase):
             self.command("approve-override", "--verdict", "verdict", "--reason", "disputed")
         self.assertFalse(self.status)
 
-    def test_review_round_cap_and_follow_up_previous_verdict(self):
+    def test_explicit_follow_up_requires_previous_verdict(self):
         packet_path = self.work / "input-r2"
         prev = self.work / "prev.review.json"
         prev.write_text(json.dumps(dict(head=self.head, approved=False, analysis="Missing case",
                                         gaps=["missing resume assertion"], notes=[], coverage=[])), encoding="utf-8")
-        # Round 4 is rejected before touching GitHub statuses or Codex.
-        with patch.object(subprocess, "run") as proc, self.assertRaisesRegex(ValueError, "limited to 3 rounds"):
+        # An explicit round cannot skip the evidence handoff.
+        with patch.object(subprocess, "run") as proc, self.assertRaisesRegex(ValueError, "--previous-verdict"):
             self.command("review", "--round", "4", "--packet", str(packet_path))
         proc.assert_not_called()
         self.assertFalse(self.status)
         # Round 1 cannot accept --previous-verdict.
-        with self.assertRaisesRegex(ValueError, "round 2 or 3"):
+        with self.assertRaisesRegex(ValueError, "round 2 or later"):
             self.command("plan", "--round", "1", "--previous-verdict", str(prev), "--packet", str(packet_path))
         # Rounds 2 and 3 require --previous-verdict before creating a packet or calling Codex.
         for follow_round in ("2", "3"):
@@ -1591,7 +2293,7 @@ class Commands(unittest.TestCase):
         self.assertEqual(seen, {"round": 2, "gaps": ("missing resume assertion",)})
         # End-to-end round-1 rejection -> saved verdict -> round-2 review command with narrowed packet and mismatch refusal.
         self.render = lambda goal, *_, review_round=1, prior_gaps=(): (
-            f"{goal}\nFollow-up round {review_round} of 3\nPrior blocking gaps: {gate.json_text(list(prior_gaps))}"
+            f"{goal}\nFollow-up round {review_round}\nPrior blocking gaps: {gate.json_text(list(prior_gaps))}"
         )
         p1 = self.work / "r1-packet"
         self.command("plan", "--packet", str(p1))
@@ -1622,7 +2324,7 @@ class Commands(unittest.TestCase):
             p2.write_bytes(p2_bytes)
             self.command("review", "--round", "2", "--previous-verdict", str(saved), "--packet", str(p2))
         self.assertEqual(len(received), 2)
-        self.assertIn("Follow-up round 2 of 3", received[1])
+        self.assertIn("Follow-up round 2", received[1])
         self.assertIn("[P1] missing resume assertion", received[1])
         self.assertNotIn("extra spelling", received[1])
         self.assertEqual(self.status[0]["state"], "success")
@@ -1647,17 +2349,18 @@ class Commands(unittest.TestCase):
         self.assertEqual(len(third_calls), 1)
         self.assertEqual(self.status[0]["state"], "success")
 
-    def test_same_head_failure_limit_without_completed_rounds(self):
+    def test_no_verdict_failures_do_not_consume_review_rounds(self):
         packet = self.work / "first-packet"
         self.command("plan", "--packet", str(packet))
-        for _ in range(local.MAX_REVIEW_ROUNDS):
+        for _ in range(10):
             self.post(self.pr, self.head, "review", "failure", "Incomplete review")
-        before_count = len(self.status)
-        with patch.object(subprocess, "run", side_effect=AssertionError("Unexpected review")) as proc, \
-                self.assertRaisesRegex(ValueError, "limited to 3 rounds"):
+        with patch.object(local, "review", side_effect=subprocess.TimeoutExpired("review", 1)) as reviewer, \
+                self.assertRaises(subprocess.TimeoutExpired):
             self.command("review", "--packet", str(packet))
-        proc.assert_not_called()
-        self.assertEqual(len(self.status), before_count)
+        reviewer.assert_called_once()
+        self.assertEqual(reviewer.call_args.kwargs["review_round"], 1)
+        with local.review_history(self.pr) as (_, last):
+            self.assertIsNone(last)
 
     def test_owner_override_requires_prior_failure_and_valid_verdict_and_still_requires_run(self):
         verdict = self.work / "rejected.json"

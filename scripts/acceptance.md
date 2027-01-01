@@ -350,12 +350,16 @@ the first full scope assessment ran in round three. Never invent missing
 attempts or cause keys to extend an incomplete history.
 
 Combine stable cause keys across scope, code and preflight once per round.
-Pause automatic repairs if a key appears in consecutive rounds or returns
+For a material dispute, record the disputed finding with
+`python3 "$flow" log --pr "$PR" dispute --round "$N" --cause defect KEY --note "$WHY"`
+(use `proof` for missing evidence). Pause automatic repairs if a key appears in consecutive rounds or returns
 after another blocker (A/B/A). For these stalls or a substantive dispute,
 ask the user via Question with the evidence and proposed resolution.
 If the user decides to continue after a stall, record their decision with
 `python3 "$flow" log --pr "$PR" diagnosis --round "$N" --note "$DECISION"`.
-Only the exact stalled round and cause set resume. This grants no approval.
+For an imported decision pending its first local review, also pass its
+`--previous-verdict` file to diagnosis. Only the exact stalled round,
+recurring cause set and disputed keys resume. This grants no approval.
 Tool failures without a verdict do not count. Stop when verified.
 
 When main advances and the complete PR patch stays identical, check

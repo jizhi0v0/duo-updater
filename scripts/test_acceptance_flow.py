@@ -93,6 +93,42 @@ class Offline(unittest.TestCase):
         self.extra = self.commit()
         return self.extra.sha
 
+    def test_candidate_distinguishes_policy_scope_and_code_only_patch_changes(self):
+        policy = "scripts/acceptance.py"
+        (self.root / "scripts").mkdir(exist_ok=True)
+        (self.root / policy).write_text("policy")
+        policy_head = self.commit()
+        (self.root / policy).unlink()
+        guide = self.root / "guide.md"
+        guide.write_text("guide")
+        original = self.commit()
+        self.git("commit", "-q", "--allow-empty", "-m", "empty")
+        empty = flow.gate.Tree(self.root, "HEAD")
+        guide.write_text("repair")
+        fixed = self.commit()
+        def candidate(head, files):
+            data = dict(base=dict(ref="main", sha=self.base.sha), head=dict(sha=head.sha),
+                        title="Example", body="## Intent\nUpdate guide", draft=False)
+            self.git("switch", "-q", "--detach", head.sha)
+            with patch.object(flow.gate, "request", return_value=(data, files)):
+                return flow.candidate(1, [])
+        with patch.object(flow, "STATE", self.root / ".git/pilot"), patch.object(Path, "cwd", return_value=self.root):
+            rows = {}
+            before = candidate(original, ["guide.md"])
+            flow.enqueue(rows, "1", before, 1)
+            row = rows["1"]
+            row["events"].append(dict(before, kind="code", round=3, result="blocked",
+                                      causes=[dict(key="guide", kind="proof")]))
+            args = argparse.Namespace(kind="code", round=4, result="approved", note="checked", seconds=None)
+            for head, files, message in [(policy_head, [policy], "completed follow-up"), (empty, ["guide.md"], "changed PR diff")]:
+                flow.enqueue(rows, "1", candidate(head, files), 2)
+                with self.assertRaisesRegex(ValueError, message):
+                    flow.record("1", row, args, 3)
+                self.assertEqual(flow.summary("1", row)["used"], 3)
+            flow.enqueue(rows, "1", candidate(fixed, ["guide.md"]), 4)
+            flow.record("1", row, args, 5)
+            self.assertEqual(flow.summary("1", row)["used"], 4)
+
     def test_flow_policy_selection_and_complete_review_context(self):
         import acceptance
         files = ["scripts/acceptance_flow.py", "scripts/test_acceptance_flow.py"]
@@ -343,15 +379,85 @@ class Scheduling(unittest.TestCase):
         args.round = 2
         flow.record("1", row, args, 17)
         flow.acceptance.check_progress(row["events"])
+        extra = [dict(key="extra", kind="proof")]
+        row["events"][1]["causes"] = first["causes"] + extra
+        row["events"].append(dict(first, round=2, causes=extra))
+        with self.assertRaisesRegex(ValueError, "extra"):
+            flow.acceptance.check_progress(row["events"])
+        flow.record("1", row, args, 18)
+        flow.acceptance.check_progress(row["events"])
         self.assertEqual(flow.summary("1", row)["used"], 2)
         self.assertFalse(flow.scope("1"))
         row["events"].append(dict(first, round=3))
         with self.assertRaisesRegex(ValueError, "missing-row"):
             flow.acceptance.check_progress(row["events"])
 
+    def test_scope_to_code_only_and_disputes_keep_the_original_evidence(self):
+        directory = flow.STATE / "scope-reviews" / flow.REPO / "1"
+        directory.mkdir(parents=True)
+        cause = dict(key="wrong-copy", kind="defect")
+        previous = dict(self.rev, round=3, attempt=3, approved=False, gaps=["[P1] wrong copy"], causes=[cause])
+        path = directory / "round-3.json"
+        path.write_text(json.dumps(previous))
+        row = self.rows["1"]
+        args = argparse.Namespace(kind="dispute", round=3, note="Unresolved expectations", result=None,
+                                  seconds=None, cause=[("defect", "wrong-copy")])
+        flow.record("1", row, args, 1)
+        flow.enqueue(self.rows, "1", dict(self.rev, head="c"*40, requires_scope=False), 2)
+        with patch.object(flow.gate, "Tree") as tree:
+            tree.return_value.sha = "c"*40
+            tree.return_value.raw.side_effect = lambda *a: str(a).encode()
+            code = argparse.Namespace(kind="code", round=4, result="blocked", note="Wrong copy", seconds=None,
+                                      cause=args.cause)
+            with self.assertRaisesRegex(ValueError, "ask the user.*wrong-copy"):
+                flow.record("1", row, code, 3)
+            self.assertEqual(flow.summary("1", row)["used"], 3)
+            args.kind, args.note = "diagnosis", "User specified target"
+            flow.record("1", row, args, 4)
+            flow.record("1", row, code, 5)
+            self.assertEqual(flow.summary("1", row)["used"], 4)
+            flow.enqueue(self.rows, "1", dict(self.rev, head="d"*40, requires_scope=False), 6)
+            tree.return_value.sha = "d"*40
+            code.round = 5
+            with self.assertRaisesRegex(ValueError, "recurring.*wrong-copy"):
+                flow.record("1", row, code, 7)
+            self.assertEqual(json.loads(path.read_text()), previous)
+
+    def test_cannot_advance_code_past_stalled_scope(self):
+        row = self.rows["1"]
+        row["events"] = [dict(self.rev, kind="code", result="blocked", round=n,
+                         causes=[dict(key="case", kind="proof")]) for n in (1, 2)]
+        args = argparse.Namespace(kind="code", round=3, result="approved", note="checked", seconds=None)
+        with patch.object(flow.gate, "Tree") as tree:
+            tree.return_value.sha = self.rev["head"]
+            with self.assertRaisesRegex(ValueError, "recurring"):
+                flow.record("1", row, args, 3)
+            flow.record("1", row, argparse.Namespace(kind="diagnosis", round=2, result=None, note="User decision", seconds=None), 4)
+            flow.record("1", row, args, 5)
+            self.assertEqual(flow.summary("1", row)["used"], 3)
+
+    def test_code_only_sync_after_approval_requires_advanced_base_and_unchanged_diff(self):
+        row = self.rows["1"]
+        row["events"] = [dict(self.rev, kind="code", round=3, result="approved")]
+        rev = dict(self.rev, head="c"*40, requires_scope=False)
+        flow.enqueue(self.rows, "1", rev, 2)
+        args = argparse.Namespace(kind="code", round=4, result="approved", note="Reviewed sync", seconds=None)
+        with patch.object(flow.gate, "Tree") as tree:
+            tree.return_value.sha = rev["head"]
+            tree.return_value.git.side_effect = lambda op, parent, child: parent
+            with self.assertRaisesRegex(ValueError, "advanced target"):
+                flow.record("1", row, args, 3)
+            flow.enqueue(self.rows, "1", dict(rev, base="d"*40), 4)
+            with patch.object(flow.acceptance, "patch_changes", side_effect=[b"old", b"changed"]), \
+                    self.assertRaisesRegex(ValueError, "unchanged approved"):
+                flow.record("1", row, args, 5)
+            flow.record("1", row, args, 6)
+        self.assertEqual(flow.summary("1", row)["used"], 4)
+
     def test_code_only_reviews_continue_with_distinct_blockers(self):
         row = self.rows["1"]
         with patch.object(flow.gate, "Tree") as tree:
+            tree.return_value.raw.side_effect = lambda *a: str(a).encode()
             for n in range(1, 12):
                 rev = dict(self.rev, requires_scope=False, head=f"{n:040x}")
                 flow.enqueue(self.rows, "1", rev, n)

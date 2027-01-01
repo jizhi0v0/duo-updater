@@ -1020,32 +1020,44 @@ def review_context(records, plan, head):
     return "\n".join(parts) + "\n"
 
 
-def recurring_causes(records):
+def progress_records(records, plan, before=None):
+    return [r for r in records if "round" in r and (before is None or r["round"] < before)
+            and all(r.get(k) == plan[k] for k in ("target", "intent"))]
+
+
+def stalled_keys(records):
     """Combine independent observations once per round, including preflights."""
     rounds = {}
+    disputes = {}
     for index, r in enumerate(records, 1):
-        keys = rounds.setdefault(r.get("round", index), set())
+        number = r.get("round", index)
+        if r.get("kind") == "diagnosis":
+            continue
+        if r.get("kind") == "dispute":
+            disputes.setdefault(number, set()).update(r["keys"])
+            continue
+        keys = rounds.setdefault(number, set())
         if "causes" in r:
             keys.update(cause_keys(r["causes"], len(r.get("gaps", r["causes"]))))
-    numbers = sorted(rounds)
-    if len(numbers) < 2:
-        return set()
-    latest = numbers[-1]
+    latest = max(rounds, default=0)
     previous = rounds.get(latest - 1, set())
-    repeated = rounds[latest] & previous
+    current = rounds.get(latest, set())
+    repeated = current & previous
     if previous:
-        repeated |= rounds[latest] & rounds.get(latest - 2, set())
-    return repeated
+        repeated |= current & rounds.get(latest - 2, set())
+    return latest, sorted(repeated), sorted(disputes.get(latest, set()))
 
 
 def check_progress(records):
-    repeated = recurring_causes(records)
-    latest = max((r.get("round", 0) for r in records), default=0)
-    if repeated and any(r.get("kind") == "diagnosis" and r.get("round") == latest
-                        and r.get("keys") == sorted(repeated) and r.get("note", "").strip() for r in records):
+    latest, repeated, disputed = stalled_keys(records)
+    if not repeated and not disputed:
         return
-    if repeated:
-        raise ValueError("Pause and ask the user in chat about recurring causes: " + ", ".join(sorted(repeated)))
+    if any(r.get("kind") == "diagnosis" and r.get("round") == latest
+           and r.get("keys") == repeated and r.get("disputes") == disputed
+           and r.get("note", "").strip() for r in records):
+        return
+    raise ValueError("Pause and ask the user in chat about recurring causes or disputes: "
+                     + ", ".join(sorted(set(repeated + disputed))))
 
 
 def blocking_reviews(pr, decision):
@@ -1083,7 +1095,7 @@ def check_owner_round(records, current, plan, pr, owner):
     # scope record, including an interrupted attempt or a handoff placeholder.
     by_round = {r["round"]: r for r in records}
     # An independently assessed sync starts a new chain for this baseline.
-    sync = max((r["round"] for r in records if r.get("owner_sync")), default=0)
+    sync = max((r["round"] for r in records if r.get("owner_sync") and r["round"] >= 3), default=0)
     carried = not sync and not any(n in by_round for n in (1, 2))
     sources = []
     heads = {r.get("head") for r in records if r["round"] < sync}
@@ -1183,6 +1195,8 @@ def revalidation(pr, owner, last, plan, base, head, goal, effort):
         raise ValueError("A disputed synchronization decision cannot be revalidated")
     if not last or not last["approved"] or last["head"] == plan["head"]:
         raise ValueError("Require a previous independent approval on a different head")
+    check_progress(progress_records(read_rounds(REVIEW_STATE / REPO / str(pr))
+                                    + (pilot_entry(pr) or {}).get("events", []), plan))
     if REVIEW_EFFORTS.index(last["effort"]) < REVIEW_EFFORTS.index(review_effort(plan, effort)):
         raise ValueError("Previous review effort is insufficient")
     previous = dict(plan, head=last["head"], base=last["base"])
@@ -1317,14 +1331,26 @@ def main():
         sources = []
         records = read_rounds(REVIEW_STATE / REPO / str(args.pr))
         events = (pilot_entry(args.pr) or {}).get("events", [])
-        check_progress([r for r in records + events if "round" in r and r["round"] < current
-                        and all(r.get(k) == plan[k] for k in ("target", "intent"))])
-        if (last and last.get("attempt") and not args.owner_follow_up and not imported
+        history = progress_records(records + events, plan, before=current)
+        if advancing_handoff(current, last):
+            history.append(dict(imported, round=current - 1))
+        check_progress(history)
+        same_goal = last and all(last.get(k) == plan[k] for k in ("target", "intent"))
+        if (same_goal and last.get("attempt") and not args.owner_follow_up and not imported
                 and not last.get("override_sync") and last["approved"] and last["base"] != plan["base"]
-                and plan["target"] == "main" and patch_changes(head, last) == patch_changes(head, plan)):
-            args.owner_sync = args.owner_follow_up = True
-            args.reason = "Reassess the unchanged patch against the advanced target"
-        if not args.owner_follow_up and last and last.get("owner_sync") and not last["approved"]:
+                and last["head"] != plan["head"] and plan["target"] == "main"):
+            try:
+                unchanged = patch_changes(head, last) == patch_changes(head, plan)
+            except subprocess.CalledProcessError:
+                if current >= TRACKED_FROM:
+                    raise ValueError("Restore the source comparison before verifying this repair")
+                # Earlier assessments can start over with the complete current packet.
+                last = None
+                unchanged = False
+            if unchanged:
+                args.owner_sync = args.owner_follow_up = True
+                args.reason = "Reassess the unchanged patch against the advanced target"
+        if not args.owner_follow_up and same_goal and last and last.get("owner_sync") and not last["approved"]:
             args.owner_sync_repair = args.owner_follow_up = True
             args.reason = "Verify the repaired synchronization"
         if current >= TRACKED_FROM and not args.owner_follow_up:

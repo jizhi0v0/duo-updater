@@ -2395,6 +2395,21 @@ class FollowUpReviewRounds(unittest.TestCase):
         if approve:
             with self.assertRaisesRegex(ValueError, "rejected synchronization"):
                 command("plan", mode)
+            self.git("switch", "-q", "--detach", data["base"]["sha"])
+            self.write("upstream", "second advance")
+            data["base"]["sha"] = self.commit()
+            self.git("switch", "-q", "--detach", rejected)
+            self.git("merge", "-q", "--no-edit", data["base"]["sha"])
+            data["head"]["sha"] = self.git("rev-parse", "HEAD")
+            with patch.dict(prior[1], id=999), self.assertRaisesRegex(ValueError, "matching independent"):
+                command("plan", None)
+            command("plan", None)
+            self.assertFalse(posted)
+            with patch.object(local, "review", return_value=dict(verdict, head=data["head"]["sha"])) as reviewer:
+                command("review", None)
+            reviewer.assert_called_once()
+            self.assertEqual(posted[0]["description"], gate.review_stamp(local.REPO, PR, dict(first, **gate.revision(data))))
+            self.assertTrue(json.loads((directory / f"round-{start+2}.json").read_text())["owner_sync"])
             return
         with self.assertRaisesRegex(ValueError, "changed PR diff"):
             command("plan", mode)

@@ -758,6 +758,60 @@ class Commands(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "wrong-copy"):
                 local.check_progress([a, middle, dict(a, gaps=["[P1] reworded finding"])])
 
+    def test_interleaved_reviews_stall_before_launch_and_publication(self):
+        ledger = local.REVIEW_STATE.parent / "flow/pilot.json"
+        ledger.parent.mkdir()
+        revision = gate.revision(self.data)
+        cause = dict(key="wrong-row", kind="defect")
+        first = dict(revision, round=1, attempt=1, approved=False, gaps=["[P1] row"], causes=[cause])
+        with local.review_history(self.pr) as (folder, _):
+            local.save_round(folder / "round-1.json", first)
+        previous = self.work / "import"
+        previous.write_text(json.dumps(first))
+        def refused(events, *opts):
+            ledger.write_text(json.dumps({str(self.pr): dict(events=events)}))
+            with patch.object(local, "review") as reviewer, self.assertRaisesRegex(ValueError, "ask the user.*wrong-row"):
+                self.command("review", "--packet", str(self.work / "none"), *opts)
+            reviewer.assert_not_called()
+            self.assertFalse(self.status)
+            self.assertEqual([p.name for p in folder.glob("round-*.json")], ["round-1.json"])
+        refused([], "--round", "3", "--previous-verdict", str(previous))
+        refused([dict(revision, kind="dispute", round=1, keys=["wrong-row"])])
+        second = dict(revision, head="d"*40, kind="preflight", round=2, result="blocked", causes=[cause])
+        refused([second])
+        refused([dict(second, causes=[dict(key="other", kind="proof")]), dict(second, round=3, kind="code")])
+
+    def test_early_sync_falls_back_to_full_review_on_new_goal_or_missing_old_tree(self):
+        old = dict(gate.revision(self.data), head="d"*40, base="e"*40, round=1,
+                   approved=True, gaps=[], attempt=2)
+        self.render = Mock(return_value="Full review")
+        with local.review_history(self.pr) as (folder, _):
+            local.save_round(folder / "round-1.json", old)
+        with patch.object(local, "patch_changes", side_effect=subprocess.CalledProcessError(1, "git")):
+            self.command("plan", "--packet", str(self.work / "fresh"))
+            self.assertEqual(self.render.call_args.kwargs["review_round"], 1)
+        self.data["title"] = "Revised goal"
+        for n, record in enumerate([old, dict(old, round=2, owner_sync=True, approved=False, gaps=["old"])]):
+            local.save_round(folder / f"round-{n+1}.json", record)
+            with patch.object(local, "patch_changes", side_effect=AssertionError("Attempted stale sync")):
+                path = self.work / f"fresh-{n}"
+                self.command("plan", "--packet", str(path))
+                self.assertEqual(path.read_text(), "Full review")
+                self.assertEqual(self.render.call_args.kwargs["review_round"], 1)
+
+    def test_early_approved_sync_does_not_hide_later_rejection(self):
+        rev = gate.revision(self.data)
+        with local.review_history(self.pr) as (folder, _):
+            for n in range(1, 4):
+                local.save_round(folder / f"round-{n}.json", dict(rev, round=n, head=str(n)*40, attempt=n,
+                    approved=n != 3, owner_sync=n == 2, gaps=[] if n != 3 else ["[P1] missing"]))
+        failed = dict(context=gate.context(self.pr, "review"), owner=1, state="failure")
+        self.previous_status = {"3"*40: [failed, dict(failed, state="pending", id=3)]}
+        packet = self.work / "repair"
+        self.command("plan", "--packet", str(packet))
+        self.assertIn("Focused follow-up round 4", packet.read_text())
+        self.assertFalse(self.status)
+
     def test_approved_scope_can_follow_exact_blocked_code_or_preflight(self):
         for kind in ("code", "preflight"):
             with self.subTest(kind=kind):
@@ -888,7 +942,10 @@ class Commands(unittest.TestCase):
                 if n in (5, 6):
                     superseded["id"] += 1
                 return verdict
-            with patch.object(local, "review", side_effect=decide):
+            def cli(command, *, input, **kwargs):
+                self.assertEqual(input, packet.read_text())
+                command[command.index("--output-last-message") + 1].write_text(json.dumps(decide()))
+            with patch.object(subprocess, "run", side_effect=cli) as process:
                 if n in (5, 6):
                     with self.assertRaisesRegex(ValueError, "failed owner"):
                         self.command("review", *opts)
@@ -896,7 +953,8 @@ class Commands(unittest.TestCase):
                     superseded["id"] -= 1
                 else:
                     self.command("review", *opts)
-                    self.assertEqual(self.status[0]["state"], "success")
+                    self.assertEqual(self.status[0]["description"], gate.review_stamp(local.REPO, self.pr, self.scope))
+            process.assert_called_once()
             saved = json.loads((folder / f"round-{n+1}.json").read_text())
             self.assertTrue(saved["progress_repair"])
             self.assertEqual(saved["coverage"], verdict["coverage"])

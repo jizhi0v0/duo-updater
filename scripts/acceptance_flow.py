@@ -22,7 +22,7 @@ FIELDS = ("entry", "positive", "negative", "preserve", "mac", "vm")
 UI = ("during_refresh", "after_refresh", "restart")
 KINDS = ("code", "preflight", "carry")
 EVENTS = ("build", "mac", "vm", "ci-success", "ci-cancelled", "ci-failure",
-          "tool-retry", "revalidate", "reuse", "missing-mapping", "pause", "diagnosis")
+          "tool-retry", "revalidate", "reuse", "missing-mapping", "pause", "diagnosis", "dispute")
 
 
 def compare(base, head):
@@ -252,16 +252,27 @@ def record(key, row, args, now):
     if row["status"] == "merged":
         raise ValueError("Closed trial")
     event = dict(kind=args.kind, time=now, head=rev["head"], base=rev["base"])
-    if args.kind == "diagnosis":
-        # A user decision can resume this stalled round, never grant approval.
-        records = [r for r in scope(key) + row["events"] if "round" in r
-                   and all(r.get(k) == rev[k] for k in ("target", "intent"))]
-        keys = acceptance.recurring_causes(records)
-        if (not keys or args.round != max(r["round"] for r in records)
-                or not args.note.strip() or args.result or args.seconds is not None):
-            raise ValueError("Record the user decision for the latest stalled round")
-        row["events"].append(dict(event, target=rev["target"], intent=rev["intent"],
-                                  keys=sorted(keys), round=args.round, note=args.note))
+    if args.kind in ("dispute", "diagnosis"):
+        records = acceptance.progress_records(scope(key) + row["events"], rev)
+        previous = getattr(args, "previous_verdict", None)
+        if previous:
+            if args.kind != "diagnosis" or args.round != summary(key, row)["used"] + 1:
+                raise ValueError("Use the next imported verdict for diagnosis only")
+            records.append(dict(acceptance.load_prior_decision(previous, rev), round=args.round))
+        latest, repeated, disputes = acceptance.stalled_keys(records)
+        if (not latest or args.round != latest or not args.note.strip() or args.result or args.seconds is not None):
+            raise ValueError("Record the decision for the latest review round")
+        if args.kind == "dispute":
+            causes = [dict(key=k, kind=t) for t, k in args.cause]
+            keys = acceptance.cause_keys(causes, len(causes))
+            if not keys or not keys <= {c["key"] for r in records if r["round"] == latest for c in r.get("causes", [])}:
+                raise ValueError("Name the disputed findings from this round")
+            event.update(keys=sorted(keys))
+        elif repeated or disputes:
+            event.update(keys=repeated, disputes=disputes)
+        else:
+            raise ValueError("No stalled review or dispute to diagnose")
+        row["events"].append(dict(event, target=rev["target"], intent=rev["intent"], round=args.round, note=args.note))
         return
     if args.kind == "carry":
         if (not args.round or not summary(key, row)["used"] < args.round <= 3
@@ -288,15 +299,25 @@ def record(key, row, args, now):
                 raise ValueError("Log only after the corresponding completed follow-up")
         elif args.round < info["used"] or args.round > info["used"] + 1:
             raise ValueError("Follow the existing round history")
-        if args.round > info["used"] and not rev.get("requires_scope", True):
-            prior = [e for e in row["events"] if e["kind"] in ("code", "preflight")
-                     and all(e.get(k) == rev[k] for k in ("target", "intent"))]
-            acceptance.check_progress(prior + [e for e in row["events"] if e["kind"] == "diagnosis"
-                                               and all(e.get(k) == rev[k] for k in ("target", "intent"))])
-            if args.round >= acceptance.TRACKED_FROM and not any(
-                    e["round"] == args.round - 1 and e["result"] == "blocked" and e.get("causes")
-                    and e["head"] != rev["head"] for e in prior):
-                raise ValueError("Require a new revision after recorded blockers")
+        if args.round > info["used"]:
+            prior = acceptance.progress_records(info["scope"] + row["events"], rev)
+            acceptance.check_progress(prior)
+            if args.round >= acceptance.TRACKED_FROM:
+                decisions = [r for r in prior if r.get("kind") not in ("dispute", "diagnosis")]
+                sources = [r for r in decisions if r["round"] == args.round - 1 and r.get("head")]
+                if not sources or any(r.get("head") == rev["head"] for r in decisions):
+                    raise ValueError("Require a new revision after recorded blockers")
+                head = gate.Tree(Path.cwd(), "HEAD")
+                old = sources[0]
+                same_patch = acceptance.patch_changes(head, old) == acceptance.patch_changes(head, rev)
+                if any(r.get("result") == "blocked" or acceptance.has_blocking_gaps(r) for r in sources):
+                    if same_patch:
+                        raise ValueError("A code repair needs a changed PR diff")
+                elif (not same_patch or rev["target"] != "main" or old["base"] == rev["base"]
+                      or not any(r.get("kind") == "code" and r.get("result") == "approved" for r in sources)
+                      or head.git("merge-base", old["base"], rev["base"]).strip() != old["base"]
+                      or head.git("merge-base", rev["base"], rev["head"]).strip() != rev["base"]):
+                    raise ValueError("Require an unchanged approved patch on an advanced target")
         if any(e["kind"] in KINDS and e.get("round") == args.round and
                (e["kind"] in ("carry", args.kind) or any(e[k] != rev[k] for k in ("head", "base", "intent", "target")))
                for e in row["events"]):
@@ -341,6 +362,7 @@ def main():
             command.add_argument("--seconds", type=float)
             command.add_argument("--note", default="")
             command.add_argument("--round", type=int)
+            command.add_argument("--previous-verdict", type=Path, help="Imported decision for a stalled handoff")
             command.add_argument("--cause", nargs=2, action="append", default=[], metavar=("KIND", "KEY"))
             command.add_argument("--result", choices=("approved", "blocked"))
     args = parser.parse_args()

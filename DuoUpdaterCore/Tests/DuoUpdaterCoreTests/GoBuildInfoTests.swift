@@ -226,8 +226,8 @@ private func section(
 /// A thin 64-bit Mach-O whose single `__DATA` segment holds `__data` and, when
 /// given, `__go_buildinfo` — the section's bytes laid down after the load
 /// commands, where its `offset` points.
-private func image(buildInfo: Data?, cpu: UInt32 = 0x0100_000c) -> Data {
-    let sections = buildInfo == nil ? 1 : 2
+private func image(buildInfo: Data?, cpu: UInt32 = 0x0100_000c, pcln: Data? = nil) -> Data {
+    let sections = (buildInfo == nil ? 1 : 2) + (pcln == nil ? 0 : 1)
     let commandSize = 72 + 80 * sections
     let headerSize = 32
     let dataOffset = UInt32(headerSize + commandSize)
@@ -236,7 +236,7 @@ private func image(buildInfo: Data?, cpu: UInt32 = 0x0100_000c) -> Data {
     file.le32(0xfeed_facf, cpu, 0, 2, 1, UInt32(commandSize), 0, 0)
     file.le32(0x19, UInt32(commandSize))
     file.name("__DATA")
-    file.le64(0, 0, UInt64(dataOffset), UInt64(buildInfo?.count ?? 0))
+    file.le64(0, 0, UInt64(dataOffset), UInt64((buildInfo?.count ?? 0) + (pcln?.count ?? 0)))
     file.le32(3, 3, UInt32(sections), 0)
     func sectionHeader(_ name: String, offset: UInt32, size: Int) {
         file.name(name)
@@ -248,8 +248,12 @@ private func image(buildInfo: Data?, cpu: UInt32 = 0x0100_000c) -> Data {
     sectionHeader("__data", offset: dataOffset, size: 0)
     if let buildInfo {
         sectionHeader("__go_buildinfo", offset: dataOffset, size: buildInfo.count)
-        file.append(buildInfo)
     }
+    if let pcln {
+        sectionHeader("__gopclntab", offset: dataOffset + UInt32(buildInfo?.count ?? 0), size: pcln.count)
+    }
+    if let buildInfo { file.append(buildInfo) }
+    if let pcln { file.append(pcln) }
     return file
 }
 
@@ -515,4 +519,49 @@ private let otherGoApp = GoBuildInfo.parse(goVersion: "go1.26.0", modinfo: """
 
     let scanned = try #require(AppScanner(locations: [], testflight: TestFlightInventory(macRows: [])).readApp(at: bundle))
     #expect(scanned.runtime == .mygo)
+}
+
+/// Include a source-path decoy after the function names and read the selected
+/// slice through the production module and function readers.
+private func goVerdict(_ modules: [String], names: [String], decoy: String = "") throws -> AppRuntime? {
+    let scratch = try Scratch(); defer { scratch.cleanUp() }
+    let records = modules.map { "dep\t\($0)\tv1.2.3\n" }.joined()
+    let table = Data((["runtime.main"] + names + [""]).joined(separator: "\0").utf8)
+    var pcln = Data()
+    pcln.le32(0xffff_fff1, 0x0804_0000)
+    pcln.le64(0, 0, 0, 72, UInt64(72 + table.count), 0, 0, 0)
+    pcln.append(table)
+    pcln.append(Data("\0\(decoy)\0".utf8))
+    let bundle = try scratch.app(fat(image(buildInfo: section(modinfo: records), pcln: pcln)))
+    return AppRuntimeDetector.read(
+        bundleAt: bundle, isiOSAppOnMac: false, infoPlist: ["CFBundleExecutable": "demo"]).runtime
+}
+
+@Test func goDesktopFrameworksRequireTheModuleAndCompleteEntryName() throws {
+    let cases: [(String, String, AppRuntime)] = [
+        ("github.com/nsgo-dev/nsgo", "/internal/platform/macos.Run", .nsgo),
+        ("fyne.io/fyne/v2", "/app.(*fyneApp).Run", .fyne),
+        ("fyne.io/fyne/v2", "/internal/driver/glfw.(*window).ShowAndRun", .fyne),
+        ("gioui.org", "/app.Main", .gio),
+        ("gioui.org", "/app.osMain", .gio),
+    ]
+    for (module, suffix, expected) in cases {
+        let name = module + suffix
+        #expect(try goVerdict([module], names: [name]) == expected)
+        #expect(try goVerdict([module], names: ["fork/" + name, name + ".func1"], decoy: name) == nil)
+        #expect(try goVerdict([module + "/helper"], names: [name]) == nil)
+    }
+}
+
+@Test func goDesktopFrameworksResolveOnlyOneLinkedLoop() throws {
+    let mygo = "github.com/egoist/mygo"
+    let wails = "github.com/wailsapp/wails/v2"
+    let modules = [mygo, wails, "gioui.org"]
+    let mygoRun = mygo + ".(*Application).Run"
+    let wailsRun = wails + ".Run"
+    #expect(try goVerdict(modules, names: [mygoRun]) == .mygo)
+    #expect(try goVerdict(modules, names: [wailsRun]) == .wails)
+    #expect(try goVerdict(modules, names: ["gioui.org/app.Main"]) == .gio)
+    #expect(try goVerdict(modules, names: [mygoRun, wailsRun]) == nil)
+    #expect(try goVerdict(modules, names: []) == nil)
 }

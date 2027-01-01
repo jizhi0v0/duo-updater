@@ -35,6 +35,10 @@ public enum AppRuntime: String, Sendable, Hashable, CaseIterable, Codable {
     /// A Go app built with Wails (wails.io), showing its interface in the system
     /// WebView. Decided, like MyGo, by the module list Go records in the binary.
     case wails
+    /// Go desktop frameworks identified by their module and linked UI entry point.
+    case nsgo
+    case fyne
+    case gio
     /// A Rust app drawing its interface with GPUI, the GPU-accelerated UI framework
     /// Zed is built on — Zed itself, and the apps built on GPUI's crates.
     case gpui
@@ -80,7 +84,7 @@ public enum AppRuntime: String, Sendable, Hashable, CaseIterable, Codable {
     var isBundled: Bool {
         switch self {
         case .electron, .flutter, .qt, .java, .chromium: true
-        case .tauri, .mygo, .wails, .gpui, .egui, .nsh, .blood, .native, .catalyst, .iOSApp, .reactNative: false
+        case .tauri, .mygo, .wails, .nsgo, .fyne, .gio, .gpui, .egui, .nsh, .blood, .native, .catalyst, .iOSApp, .reactNative: false
         }
     }
 }
@@ -191,23 +195,29 @@ public enum AppRuntimeDetector {
     /// Only these strings are needed to classify the runtime. A crate
     /// marker, including its suffix, can straddle two reads.
     enum BinaryMarker: String, CaseIterable {
-        case gpui, egui
+        case gpui, egui, tauri
+        case tauriWry = "tauri-runtime-wry"
         case nshCore = "nsh-core"
         case nshPlatform = "nsh-platform-macos"
 
         case bloodWindow = "BloodUiWindowDidFailToEnterFullScreenNotification"
         case bloodRuntime = "BLOOD_BACKTRACE"
 
-        static let overlap = allCases.map { "/\($0.rawValue)/src/".utf8.count }.max()!
+        // Keep a whole macOS path plus its NUL delimiter across chunk boundaries.
+        static let overlap = Int(PATH_MAX) + 1
 
         static func found(in bytes: UnsafeRawBufferPointer) -> Set<BinaryMarker> {
+            found(in: bytes, carried: 0)
+        }
+
+        private static func found(in bytes: UnsafeRawBufferPointer, carried: Int) -> Set<BinaryMarker> {
             Set(allCases.filter { marker in
                 switch marker {
                 case .bloodWindow, .bloodRuntime:
                     let needle = Array((marker.rawValue + "\0").utf8)
                     guard let base = bytes.baseAddress else { return false }
                     return memmem(base, bytes.count, needle, needle.count) != nil
-                default: return containsCratePath(bytes, marker.rawValue)
+                default: return containsCratePath(bytes, marker.rawValue, carried: carried)
                 }
             })
         }
@@ -215,8 +225,8 @@ public enum AppRuntimeDetector {
         static func read(at url: URL, section: MachOImports.FileRange) -> Set<BinaryMarker>? {
             guard section.offset > 0, section.size <= cstringLimit else { return nil }
             var matches: Set<BinaryMarker> = []
-            let complete = ExecutableBytes.readSection(section, of: url, overlap: overlap) { bytes, _ in
-                matches.formUnion(found(in: bytes))
+            let complete = ExecutableBytes.readSection(section, of: url, overlap: overlap) { bytes, carried in
+                matches.formUnion(found(in: bytes, carried: carried))
             }
             return complete ? matches : nil
         }
@@ -495,11 +505,9 @@ public enum AppRuntimeDetector {
         // `mygo build` forces `CGO_ENABLED=0`, but an app built with a plain
         // `go build` and cgo on may pull in a dependency that links AppKit,
         // without being any less MyGo — and the native rule would claim it first.
-        if let executable, let modules = goBuildInfo(executable) {
-            if modules.module(myGoModule) != nil { return reading(.mygo) }
-            // Wails, from the same list and for the same reason: its interface is
-            // the system WebView, which the native rule below would claim.
-            if wailsModules.contains(where: { modules.module($0) != nil }) { return reading(.wails) }
+        if let executable, let modules = goBuildInfo(executable),
+           let runtime = goRuntime(modules, executable: executable) {
+            return reading(runtime)
         }
 
         // GPUI and egui, from the paths of their source files that Rust leaves in
@@ -541,6 +549,13 @@ public enum AppRuntimeDetector {
                     && constants(executable)?.range(of: Data("run_app must be called on the main thread".utf8)) != nil)) {
                 return reading(.nsh)
             }
+            // A custom macOS bundle need not carry cargo-bundle's plist keys.
+            // Require both Tauri itself and its window runtime in this image.
+            // Standalone Wry and GPUI with a Wry child have neither pair.
+            if matches.isSuperset(of: [.tauri, .tauriWry]),
+               MachOImports.links(libraries, framework: "WebKit") {
+                return reading(.tauri)
+            }
             if matches.contains(.gpui) { return reading(.gpui) }
             if matches.contains(.egui) { return reading(.egui) }
             // Blood 0.0.25 pkg/ui/mac/shell_mac.m and the compiler runtime.
@@ -550,9 +565,8 @@ public enum AppRuntimeDetector {
             }
         }
 
-        // Tauri — the one case decided by reading a binary's *contents*, and the
-        // reason is worth stating because the cheaper rule was tried first and
-        // broke.
+        // Tauri fallback when the C strings lack the pair above. Only
+        // cargo-bundle candidates pay for a full binary search.
         //
         // Tauri bundles nothing distinctive. Its frontend is compiled into the
         // binary and it draws into the system WebView, so there is no framework to
@@ -908,28 +922,46 @@ public enum AppRuntimeDetector {
         return false
     }
 
-    /// Whether `strings` holds a source path of the crate `name` — `/<name>/src/`
-    /// (a workspace or git checkout) or `/<name>-` (crates.io, with its version, or
-    /// a crate of the same family such as `gpui-pre`). The leading slash is what
-    /// keeps an app's own `herdr-gpui` crate from counting.
-    static func containsCratePath(_ strings: Data, _ name: String) -> Bool {
-        strings.withUnsafeBytes { containsCratePath($0, name) }
+    /// Rust panic locations identify a workspace crate or its versioned Cargo
+    /// directory immediately above src/. A name prefix alone also matches assets,
+    /// checkout directories and unrelated crates such as gpui-demo.
+    static func containsCratePath(_ strings: Data, _ name: String, source: String = "") -> Bool {
+        strings.withUnsafeBytes { containsCratePath($0, name, source: source) }
     }
 
-    private static func containsCratePath(_ raw: UnsafeRawBufferPointer, _ name: String) -> Bool {
+    private static func containsCratePath(
+        _ raw: UnsafeRawBufferPointer, _ name: String, source: String = "", carried: Int = 0
+    ) -> Bool {
         let needle = Array("/\(name)".utf8)
-        let source = Array("/src/".utf8)
-        let dash = UInt8(ascii: "-")
         guard let base = raw.baseAddress else { return false }
         var offset = 0
         while offset < raw.count,
               let hit = memmem(base + offset, raw.count - offset, needle, needle.count) {
             let start = base.distance(to: UnsafeRawPointer(hit))
-            let after = start + needle.count
-            if after < raw.count, raw[after] == dash { return true }
-            if after + source.count <= raw.count,
-               source.indices.allSatisfy({ raw[after + $0] == source[$0] }) { return true }
-            offset = start + 1
+            offset = start + needle.count
+            let limit = Int(PATH_MAX)
+            let lower = max(0, start - limit)
+            let upper = min(raw.count, start + limit)
+            guard let end = raw[offset..<upper].firstIndex(of: 0),
+                  let slash = raw[offset..<end].firstIndex(of: UInt8(ascii: "/")) else { continue }
+            let suffix = String(decoding: raw[offset..<slash], as: UTF8.self)
+            var version = suffix[...]
+            if name == "gpui" {
+                for fork in ["-pre", "-fast"] where suffix == fork || suffix.hasPrefix(fork + "-") {
+                    version = suffix.dropFirst(fork.count)
+                }
+            }
+            guard version.isEmpty || version.wholeMatch(of: /-[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?/) != nil
+            else { continue }
+            let file = String(decoding: raw[slash..<end], as: UTF8.self)
+            let expected = "/src/" + source
+            guard file.hasSuffix(".rs"),
+                  expected.hasSuffix("/") ? file.hasPrefix(expected) : file == expected else { continue }
+            let begin = raw[lower..<start].lastIndex(of: 0).map { $0 + 1 } ?? lower
+            // A carried chunk may start halfway through a URL.
+            guard (begin > 0 || carried == 0), end - begin < limit,
+                  !String(decoding: raw[begin..<start], as: UTF8.self).contains("://") else { continue }
+            return true
         }
         return false
     }

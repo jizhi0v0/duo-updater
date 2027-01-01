@@ -149,6 +149,15 @@ public enum RuntimeVersion {
             // section read, not a walk, so `scanningBinaries` does not apply.
             version = executable.flatMap(GoBuildInfo.read(at:))?
                 .module(AppRuntimeDetector.myGoModule)?.builtVersion
+        case .nsgo:
+            version = executable.flatMap(GoBuildInfo.read(at:))?
+                .module(AppRuntimeDetector.nsGoModule)?.builtVersion
+        case .fyne:
+            version = executable.flatMap(GoBuildInfo.read(at:))?
+                .module(AppRuntimeDetector.fyneModule)?.builtVersion
+        case .gio:
+            version = executable.flatMap(GoBuildInfo.read(at:))?
+                .module(AppRuntimeDetector.gioModule)?.builtVersion
         case .wails:
             // The same section, under whichever of Wails's module paths the app uses.
             let modules = executable.flatMap(GoBuildInfo.read(at:))

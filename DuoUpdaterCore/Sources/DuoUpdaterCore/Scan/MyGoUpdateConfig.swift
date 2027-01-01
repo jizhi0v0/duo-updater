@@ -85,7 +85,7 @@ public struct MyGoUpdateConfig: Sendable, Hashable {
         return complete ? candidates.config : nil
     }
 
-    /// The config of the bundle's main executable, when Go linked MyGo into it —
+    /// The config of the bundle's main executable, when the Go UI resolves to MyGo —
     /// for authoring tools (`FeedDiscovery`), which have no scan to ask. The scan
     /// itself reads the binary its runtime detector settled on.
     public static func read(bundleAt bundleURL: URL) -> MyGoUpdateConfig? {
@@ -94,7 +94,7 @@ public struct MyGoUpdateConfig: Sendable, Hashable {
         let executable = bundleURL.appendingPathComponent("Contents/MacOS/\(name)")
         guard let commands = MachOImports.loadCommands(at: executable),
               let info = commands.goBuildInfo.flatMap({ GoBuildInfo.read(at: executable, section: $0) }),
-              info.module(AppRuntimeDetector.myGoModule) != nil,
+              AppRuntimeDetector.goRuntime(info, executable: executable) == .mygo,
               let rodata = commands.section("__TEXT", "__rodata")
         else { return nil }
         return read(binaryAt: executable, rodata: rodata.range)

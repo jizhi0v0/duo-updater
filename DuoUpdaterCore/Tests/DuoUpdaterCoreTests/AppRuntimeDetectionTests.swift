@@ -266,7 +266,7 @@ private func wrappedIOSApp(_ builder: BundleBuilder, _ name: String, files: [Str
 /// A `__cstring` table holding `paths` the way Rust leaves panic locations in it:
 /// NUL-separated, among other strings.
 private func cstrings(_ paths: String...) -> AppRuntimeDetector.CStringReader {
-    { _ in Data((["called `Option::unwrap()` on a `None` value"] + paths).joined(separator: "\0").utf8) }
+    { _ in Data(((["called `Option::unwrap()` on a `None` value"] + paths).joined(separator: "\0") + "\0").utf8) }
 }
 
 @Test func cratePathsSurviveWindowBoundariesButCannotCrossTheSectionEnd() throws {
@@ -276,7 +276,7 @@ private func cstrings(_ paths: String...) -> AppRuntimeDetector.CStringReader {
     var bytes = Data(repeating: 0, count: start + ExecutableBytes.sectionChunkSize - 15)
     bytes.append(contentsOf: "/nsh-platform-macos/src/main.rs".utf8)
     bytes.append(0)
-    bytes.append(contentsOf: "/gpui-0.1/egui/src/".utf8)
+    bytes.append(contentsOf: "/gpui-0.3.0/src/app.rs\0/egui/src/context.rs\0".utf8)
     try bytes.write(to: url)
     func read(_ end: Int) -> Set<AppRuntimeDetector.BinaryMarker>? {
         AppRuntimeDetector.BinaryMarker.read(at: url, section: .init(offset: UInt64(start), size: UInt64(end - start)))
@@ -293,6 +293,8 @@ private func cstrings(_ paths: String...) -> AppRuntimeDetector.CStringReader {
     let bundle = try builder.app("Editor")
     for path in [
         "crates/gpui/src/app.rs",
+        "registry/gpui-0.3.0/src/app/async_context.rs",
+        "registry/gpui-fast-0.1.9/src/scene.rs",
         "/Users/ci/.cargo/git/checkouts/zed-0123456789abcdef/f5ee27f/crates/gpui/src/window.rs",
         "/Users/ci/.cargo/registry/src/index.crates.io-0123456789abcdef/gpui-pre-0.3.6/src/app.rs",
     ] {
@@ -324,6 +326,22 @@ private func cstrings(_ paths: String...) -> AppRuntimeDetector.CStringReader {
     }
     // And no strings at all is no evidence.
     #expect(detect(bundle, libraries: reader(appKit), cstrings: { _ in nil }) == .native)
+}
+
+@Test func unrelatedRustPathsCannotDisplaceTauriOrEgui() throws {
+    let builder = try BundleBuilder(); defer { builder.cleanUp() }
+    let bundle = try builder.app("Shell")
+    for path in [
+        "/images/gpui-logo.png", "https://example.org/egui-guide",
+        "https://example.org/gpui-0.3.0/src/app.rs", "/build/gpui-demo/src/main.rs",
+        "/repo/egui-wgpu-0.33.3/src/lib.rs", "/gpui-0.3.0/src/", "/gpui/src/icon.png",
+        "/gpui-pre-demo/src/main.rs", "/gpui-0.3.0/other/src/main.rs",
+    ] {
+        #expect(detect(bundle, plist: cargoBundlePlist(), libraries: reader(appKit, webKit),
+                       tauriProof: { _ in true }, cstrings: cstrings(path)) == .tauri, "\(path)")
+        #expect(detect(bundle, libraries: reader(appKit),
+                       cstrings: cstrings(path, "/registry/egui-0.33.3/src/context.rs")) == .egui, "\(path)")
+    }
 }
 
 @Test func aRuntimeTheBundleShipsOutranksCratePaths() throws {
@@ -435,6 +453,19 @@ private func nshSourceRunner() -> AppRuntimeDetector.CStringReader {
 }
 
 // MARK: - Load-command rules
+
+@Test func customTauriBundlesNeedBothCratesAndWebKit() throws {
+    let builder = try BundleBuilder(); defer { builder.cleanUp() }
+    let bundle = try builder.app("Custom")
+    let tauri = "/registry/tauri-2.13.1/src/webview/plugin.rs"
+    let runtime = "/registry/tauri-runtime-wry-2.14.0/src/lib.rs"
+    let wry = "/registry/wry-0.55.1/src/wkwebview/mod.rs"
+    #expect(detect(bundle, libraries: reader(appKit, webKit), cstrings: cstrings(tauri, runtime)) == .tauri)
+    #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings(tauri, runtime)) == .native)
+    for lone in [tauri, runtime, wry] {
+        #expect(detect(bundle, libraries: reader(appKit, webKit), cstrings: cstrings(lone, wry)) == .native)
+    }
+}
 
 @Test func detectsTauriFromCargoBundleMarkersPlusWebKitPlusTheCrate() throws {
     let builder = try BundleBuilder(); defer { builder.cleanUp() }

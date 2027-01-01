@@ -37516,67 +37516,67 @@
         }
       }
     },
-    "A native Mac app — built straight on Apple's frameworks, not a cross-platform runtime.": {
+    "Links AppKit or SwiftUI. No more specific UI framework was identified.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Eine native Mac-App – direkt auf Apples Frameworks gebaut, nicht auf einer plattformübergreifenden Laufzeitumgebung."
+            "value": "Mit AppKit oder SwiftUI verknüpft. Ein genaueres UI-Framework wurde nicht erkannt."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Una app nativa de Mac: hecha directamente sobre los frameworks de Apple, no sobre un entorno multiplataforma."
+            "value": "Enlaza con AppKit o SwiftUI. No se identificó un framework de interfaz más específico."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Une app Mac native — conçue directement sur les frameworks d’Apple, pas sur un environnement multiplateforme."
+            "value": "Liée à AppKit ou SwiftUI. Aucun framework d’interface plus précis n’a été identifié."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Un’app nativa per Mac, costruita direttamente sui framework di Apple, non su un runtime multipiattaforma."
+            "value": "Collegata ad AppKit o SwiftUI. Non è stato identificato un framework di interfaccia più specifico."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ネイティブの Mac アプリ — クロスプラットフォームのランタイムではなく、Apple のフレームワーク上に直接作られています。"
+            "value": "AppKit または SwiftUI にリンクしています。より具体的な UI フレームワークは特定できませんでした。"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Um app nativo para Mac — feito diretamente sobre os frameworks da Apple, não sobre um ambiente multiplataforma."
+            "value": "Vinculado ao AppKit ou SwiftUI. Nenhum framework de interface mais específico foi identificado."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Нативное приложение для Mac — построено прямо на фреймворках Apple, а не на кроссплатформенной среде."
+            "value": "Связано с AppKit или SwiftUI. Более конкретный фреймворк интерфейса не определён."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Yerel bir Mac uygulaması — platformlar arası bir çalışma ortamıyla değil, doğrudan Apple’ın çerçeveleriyle geliştirilmiş."
+            "value": "AppKit veya SwiftUI ile bağlantılı. Daha belirli bir arayüz çatısı saptanamadı."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "原生 Mac 应用 —— 直接构建在 Apple 的框架上，而不是跨平台运行时。"
+            "value": "链接了 AppKit 或 SwiftUI。未识别出更具体的界面框架。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "原生 Mac App——直接以 Apple 的框架建構，而非跨平台執行環境。"
+            "value": "連結了 AppKit 或 SwiftUI。未辨識出更具體的介面框架。"
           }
         }
       }
@@ -44994,67 +44994,197 @@
         }
       }
     },
-    "Built with GPUI — the Rust framework Zed is built on, drawing every pixel itself on the GPU.": {
+    "Built with Fyne.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mit GPUI gebaut – dem Rust-Framework, auf dem Zed basiert; es zeichnet jedes Pixel selbst auf der GPU."
+            "value": "Mit Fyne gebaut."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hecha con GPUI: el framework de Rust sobre el que está hecho Zed, que dibuja cada píxel por sí mismo en la GPU."
+            "value": "Hecha con Fyne."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Conçue avec GPUI — le framework Rust sur lequel repose Zed, qui dessine lui-même chaque pixel sur le GPU."
+            "value": "Conçue avec Fyne."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Creata con GPUI: il framework Rust su cui è costruito Zed, che disegna da sé ogni pixel sulla GPU."
+            "value": "Creata con Fyne."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "GPUI 製 — Zed の土台である Rust フレームワークで、すべてのピクセルを GPU で自前描画します。"
+            "value": "Fyne 製です。"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Feito com GPUI — o framework em Rust sobre o qual o Zed é construído, que desenha cada pixel por conta própria na GPU."
+            "value": "Feito com Fyne."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Сделано на GPUI — фреймворке на Rust, на котором построен Zed; он сам рисует каждый пиксель на GPU."
+            "value": "Сделано на Fyne."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "GPUI ile geliştirildi — Zed’in üzerine kurulduğu, her pikseli GPU’da kendisi çizen Rust çatısı."
+            "value": "Fyne ile geliştirildi."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "用 GPUI 构建 —— Zed 所用的 Rust 框架，每个像素都由自己在 GPU 上绘制。"
+            "value": "用 Fyne 构建。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "以 GPUI 建構——Zed 所採用的 Rust 框架，每個像素都在 GPU 上自行繪製。"
+            "value": "以 Fyne 建構。"
+          }
+        }
+      }
+    },
+    "Built with GPUI — the Rust UI framework used by Zed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit GPUI gebaut – dem Rust-Framework für Benutzeroberflächen, das auch Zed verwendet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hecha con GPUI, el framework de interfaces de usuario en Rust que usa Zed."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conçue avec GPUI, le framework d’interface utilisateur en Rust utilisé par Zed."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Creata con GPUI, il framework Rust per interfacce utente usato da Zed."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPUI 製 — Zed でも使われている Rust の UI フレームワークです。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feito com GPUI, o framework de interface em Rust usado pelo Zed."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сделано на GPUI — фреймворке для интерфейсов на Rust, который используется в Zed."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zed’in de kullandığı Rust arayüz çatısı GPUI ile geliştirildi."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用 GPUI 构建，Zed 也采用了这一 Rust 界面框架。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以 GPUI 建構，Zed 也採用了這套 Rust 介面框架。"
+          }
+        }
+      }
+    },
+    "Built with Gio.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit Gio gebaut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hecha con Gio."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conçue avec Gio."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Creata con Gio."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gio 製です。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feito com Gio."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сделано на Gio."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gio ile geliştirildi."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用 Gio 构建。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以 Gio 建構。"
           }
         }
       }
@@ -45120,6 +45250,71 @@
           "stringUnit": {
             "state": "translated",
             "value": "以 MyGo 建構——以系統 WebView 顯示介面或自行繪製介面的 Go App。"
+          }
+        }
+      }
+    },
+    "Built with NSGo.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit NSGo gebaut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hecha con NSGo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conçue avec NSGo."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Creata con NSGo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NSGo 製です。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feito com NSGo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сделано на NSGo."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NSGo ile geliştirildi."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用 NSGo 构建。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以 NSGo 建構。"
           }
         }
       }

@@ -100,6 +100,69 @@ enum BloodRuntimeProbe {
             }
             return scanner.scan(bundlesAt: [app])[0]
         }
+        let frameworks: [(AppRuntime, String, String, String)] = [
+            (.nsgo, "NSGo", "0.8.0", "n.square.fill"),
+            (.fyne, "Fyne", "2.8.5", "f.square.fill"),
+            (.gio, "Gio", "0.10.3", "g.square.fill"),
+        ]
+        for (runtime, name, version, symbol) in frameworks {
+            let app = try sample(runtime.rawValue)
+            precondition(app.runtime == runtime && app.myGoUpdate == nil)
+            precondition(RuntimeVersion.read(runtime, bundleAt: app.path, scanningBinaries: false) == version)
+            precondition(RuntimeComposition.read(runtime, bundleAt: app.path).isEmpty)
+            precondition(AppFacet.groups[2].contains(.runtime(runtime)) && AppFacet.runtime(runtime).title == name)
+            precondition(RuntimeTag.help(runtime).contains(name) && RuntimeTag.clickHelp(runtime).contains(name))
+            precondition(RuntimeTag.symbol(runtime) == symbol)
+            let image = pixels(RuntimeTag(runtime: runtime, size: 64, interactive: false))
+            let ink = (0..<image.pixelsWide).reduce(0) { total, x in
+                total + (0..<image.pixelsHigh).filter { image.colorAt(x: x, y: $0)!.alphaComponent > 0.4 }.count
+            }
+            precondition(ink > 100)
+        }
+        print("CASE go-framework-badges")
+
+        let helper = try sample("moduleOnly")
+        let cross = try sample("cross")
+        let both = try sample("both")
+        precondition(helper.runtime == .native && both.runtime == .native)
+        precondition(cross.runtime == .wails && cross.myGoUpdate == nil)
+        precondition(RuntimeVersion.read(.wails, bundleAt: cross.path, scanningBinaries: false) == "2.17.8")
+        let owner = try sample("mygoLoop")
+        let feed = "https://example.org/app/update-darwin-arm64.json"
+        precondition(owner.runtime == .mygo && owner.myGoUpdate?.feed == feed)
+        precondition(MyGoUpdateConfig.read(bundleAt: owner.path)?.feed == feed)
+        for other in [cross, both, helper] {
+            precondition(other.myGoUpdate == nil && MyGoUpdateConfig.read(bundleAt: other.path) == nil)
+        }
+        print("CASE go-loop-conflicts")
+
+        let collision = try sample("collision")
+        let rust = try sample("rust"), painter = try sample("painter")
+        let pure = try sample("gpuiOnly")
+        let custom = try sample("custom"), wry = try sample("wry")
+        precondition(collision.runtime == .native && wry.runtime == .native && custom.runtime == .tauri)
+        precondition(rust.runtime == .gpui && pure.runtime == .gpui && painter.runtime == .egui)
+        precondition(RuntimeTag.help(.native).contains("AppKit") && RuntimeTag.help(.native).contains("SwiftUI"))
+        precondition(RuntimeTag.help(.gpui).contains("GPUI") && RuntimeTag.help(.gpui).contains("Zed"))
+        precondition(RuntimeComposition.read(.gpui, bundleAt: rust.path).map(\.name) == ["WKWebView"])
+        precondition(RuntimeComposition.read(.gpui, bundleAt: pure.path).isEmpty)
+        precondition(RuntimeComposition.read(.egui, bundleAt: painter.path).map(\.name) == ["glow"])
+        print("CASE rust-path-collisions")
+
+        // Replace the executable at a stable URL, then scan through both the
+        // existing scanner and a fresh one. The original immutable row keeps its label.
+        let first = try sample("nsgo")
+        let bin = first.path.appendingPathComponent("Contents/MacOS/blood")
+        try Data(contentsOf: cross.path.appendingPathComponent("Contents/MacOS/blood")).write(to: bin, options: .atomic)
+        for reader in [scanner, AppScanner(locations: [home])] {
+            let refreshed = reader.scan(bundlesAt: [first.path])[0]
+            precondition(first.runtime == .nsgo && refreshed.runtime == .wails)
+            precondition(first.bundleID == refreshed.bundleID && refreshed.myGoUpdate == nil)
+            precondition(RuntimeTag.displayName(refreshed.runtime!) == "Wails")
+            precondition(RuntimeVersion.read(.nsgo, bundleAt: refreshed.path, scanningBinaries: false) == nil)
+        }
+        print("CASE framework-rescan")
+
         let blood = try sample("new")
         precondition(blood.runtime == .blood)
         precondition(RuntimeVersion.read(.blood, bundleAt: blood.path, scanningBinaries: true) == nil)

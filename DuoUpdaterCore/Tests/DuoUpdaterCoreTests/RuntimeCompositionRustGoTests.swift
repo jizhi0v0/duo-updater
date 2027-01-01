@@ -51,6 +51,9 @@ private func read(_ runtime: AppRuntime, _ sections: [String: String]) throws ->
     #expect(try read(.gpui, cstring(
         "/Users/dev/herdr-wry/src/lib.rs",
         "/Users/dev/wry/src/lib.rs",
+        "/build/ordinary/src/wkwebview/mod.rs",
+        "/build/herdr-wry/src/wkwebview/mod.rs",
+        "https://example.org/wry-0.55.1/src/wkwebview/mod.rs",
         "wry::WebView",
         "wkwebview")).isEmpty)
 }
@@ -112,6 +115,8 @@ private func read(_ runtime: AppRuntime, _ sections: [String: String]) throws ->
         "glow",
         "/Users/dev/my-egui-wgpu/src/main.rs",
         "/Users/dev/glow-egui_glow/src/main.rs",
+        "/build/ordinary/src/native/glow_integration.rs",
+        "/images/egui-wgpu-logo.png",
         "/Users/dev/glow_integration.rs")).isEmpty)
 }
 

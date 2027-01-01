@@ -1125,6 +1125,8 @@ def check_source(pr, owner, previous):
 
 def revalidation(pr, owner, last, plan, base, head, goal, effort):
     """Only an unchanged independent review input can support a new base assessment."""
+    if last and last.get("override_sync"):
+        raise ValueError("A disputed synchronization decision cannot be revalidated")
     if not last or not last["approved"] or last["head"] == plan["head"]:
         raise ValueError("Require a previous independent approval on a different head")
     if REVIEW_EFFORTS.index(last["effort"]) < REVIEW_EFFORTS.index(review_effort(plan, effort)):

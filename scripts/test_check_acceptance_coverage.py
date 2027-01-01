@@ -2512,6 +2512,9 @@ class FollowUpReviewRounds(unittest.TestCase):
             prior[0]["description"] = gate.review_stamp(local.REPO, PR, first)
             deny("matching owner override")
             prior[0]["description"] = stamp
+            prior[0]["description"] = gate.override_stamp(local.REPO, PR, dict(first, intent="different"))
+            deny("matching owner override")
+            prior[0]["description"] = gate.override_stamp(local.REPO, PR, dict(first, split=True))
             real_plan = gate.plan
             with patch.object(gate, "plan") as get_plan:
                 def split_source(base, head, files):
@@ -2521,6 +2524,7 @@ class FollowUpReviewRounds(unittest.TestCase):
                     return value
                 get_plan.side_effect = split_source
                 deny("matching owner override")
+            prior[0]["description"] = stamp
             command("plan")
             text = packet.read_text()
             self.assertIn(gaps[0], text)
@@ -2559,12 +2563,26 @@ class FollowUpReviewRounds(unittest.TestCase):
             self.assertTrue(decision["override_sync"] and decision["owner_sync"])
             self.assertEqual(decision["approved"], dispute != "reject")
             packet.unlink()
+            if dispute == "approve":
+                first = dict(first, **gate.revision(data))
+                prior[:] = posted
+                posted.clear()
+                self.git("switch", "-q", "--detach", data["base"]["sha"])
+                self.write("upstream", "advance after final decision")
+                data["base"]["sha"] = self.commit()
+                self.git("switch", "-q", "--detach", first["head"])
+                self.git("merge", "-q", "--no-edit", data["base"]["sha"])
+                data["head"]["sha"] = self.git("rev-parse", "HEAD")
+                with self.assertRaisesRegex(ValueError, "cannot be revalidated"):
+                    command("plan", "--revalidate")
+                self.assertFalse(packet.exists())
+                self.assertFalse(posted)
             self.write(path, "another repair")
             data["head"]["sha"] = self.commit()
             for option in (mode, "--owner-sync", "--owner-follow-up"):
                 with self.assertRaisesRegex(ValueError, "rejected synchronization|has been used|prior independent|budget"):
                     command("plan", option)
-            self.assertEqual(len(posted), 2)
+            self.assertEqual(len(posted), 0 if dispute == "approve" else 2)
             return
         if repair == "approve" and start == 3:
             # An ordinary approval in round five would authorize a sixth

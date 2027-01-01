@@ -154,11 +154,11 @@ def context(key, row, head):
 
     reviews = [{k: e[k] for k in ("kind", "round", "base", "head", "note", "causes") if k in e}
                for e in row["events"] if e["kind"] in ("code", "preflight") and previous(e)]
-    records = [r for r in scope(key) if previous(r)]
+    records = [r for r in scope(key) if previous(r) and r.get("attempt") and not r.get("pending")]
     result = dict(head=head.sha, base=rev["base"], prior=reviews,
                   evidence=acceptance.review_context(records, rev, head))
-    if reviews:
-        old = reviews[-1]
+    if reviews or records:
+        old = max(reviews + records, key=lambda entry: entry["round"])
         if old["base"] == rev["base"]:
             result["repair_diff"] = head.raw("diff", "--no-ext-diff", "--no-textconv", "--no-renames",
                                              old["head"], head.sha).decode(errors="backslashreplace")

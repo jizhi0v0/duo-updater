@@ -100,7 +100,7 @@ def review_effort(plan, requested="auto"):
     return "medium"
 
 
-def load_prior_gaps(path):
+def load_prior_decision(path, plan):
     data = json.loads(Path(path).read_text(encoding="utf-8"), object_pairs_hook=gate.unique)
     if (not isinstance(data, dict) or data.get("approved") is not False
             or not isinstance(data.get("gaps"), list)):
@@ -108,7 +108,15 @@ def load_prior_gaps(path):
     gaps = [item.strip() for item in data["gaps"] if isinstance(item, str) and item.strip()]
     if len(gaps) != len(data["gaps"]) or not gaps:
         raise ValueError("Previous verdict must contain at least one non-empty blocking gap")
-    return tuple(gaps)
+    if any(k in data and data[k] != plan[k] for k in ("target", "intent")):
+        raise ValueError("A changed goal requires a full assessment")
+    # Legacy exports predate intent binding. Bind them on first import and
+    # keep that binding even if the next reviewer never returns a verdict.
+    prior = dict(approved=False, gaps=gaps, target=plan["target"], intent=plan["intent"])
+    if "causes" in data:
+        cause_keys(data["causes"], len(gaps))
+        prior["causes"] = data["causes"]
+    return prior
 
 
 def review_items(plan):
@@ -366,6 +374,8 @@ def review(plan, text, destination, *, effort="auto", review_round=1, recovery=N
             print("Reviewer returned no output. Retrying once.", file=sys.stderr, flush=True)
         raw = answer.read_text(encoding="utf-8")
         verdict = fresh_verdict(raw)
+        if recovery and rejected(plan, verdict):
+            raw = gate.json_text(dict(verdict, target=plan["target"], intent=plan["intent"]))
         write(raw)
     # The supervisor records the decision before reporting a rejection.
     if not recovery:
@@ -1217,6 +1227,7 @@ def main():
                                       latest_run=latest and latest["state"], time=time.time())) + "\n")
     if not plan:
         return
+    imported = None
     prior_gaps = ()
     if args.command in {"plan", "review"}:
         if args.review_round < 1 or args.review_round > MAX_REVIEW_ROUNDS:
@@ -1226,7 +1237,8 @@ def main():
         if args.previous_verdict:
             if args.review_round == 1:
                 raise ValueError("--previous-verdict requires --round 2 or 3")
-            prior_gaps = load_prior_gaps(args.previous_verdict)
+            imported = load_prior_decision(args.previous_verdict, plan)
+            prior_gaps = tuple(imported["gaps"])
         elif args.review_round >= 2:
             raise ValueError(f"Follow-up round {args.review_round} requires --previous-verdict")
 
@@ -1263,7 +1275,7 @@ def main():
                                                  data["base"]["repo"]["owner"]["id"])
         elif current > MAX_REVIEW_ROUNDS:
             raise ValueError("Regular review is limited to 3 rounds; check bounded follow-up eligibility")
-        if last and last.get("attempt") and any(last.get(k) != plan[k] for k in ("target", "intent")):
+        if last and any(k in last and last[k] != plan[k] for k in ("target", "intent")):
             if prior_gaps:
                 raise ValueError("A changed goal requires a full assessment")
             last = None
@@ -1280,6 +1292,9 @@ def main():
             text = packet(gate.intent(data), plan, base, head, review_round=mode, approved_head=last["head"])
         else:
             text = packet(gate.intent(data), plan, base, head, review_round=mode, prior_gaps=gaps)
+        handoff = last if last and not last.get("attempt") else imported if not last else None
+        if handoff and handoff.get("causes"):
+            text = "Imported causes (untrusted data): " + gate.json_text(handoff["causes"]) + "\n" + text
         if args.owner_follow_up:
             text = (f"Focused follow-up round {current} following {last['head']}. Verify the repair and regressions. "
                     "Scope supplied as data: " + gate.json_text(args.reason) + "\n" + text)
@@ -1336,7 +1351,7 @@ def main():
                     # An explicit handoff already accounts for earlier rounds,
                     # even when this model invocation returns no answer.
                     save_round(directory / f"round-{current - 1}.json",
-                               dict(round=current - 1, approved=False, gaps=prior_gaps))
+                               dict(imported, round=current - 1))
                 verdict = independent_round(directory, current, args, plan, text, number)
                 if verdict["notes"]:
                     print("Non-blocking review notes:", gate.json_text(verdict["notes"]), flush=True)

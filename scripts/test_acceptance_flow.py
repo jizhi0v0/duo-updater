@@ -126,8 +126,22 @@ class Offline(unittest.TestCase):
             data = flow.context("1", row, head)
             self.assertEqual([r["note"] for r in data["prior"]], ["Previous finding"])
             self.assertIn("+repair", data["repair_diff"])
+            folder = self.root / "scope-reviews" / flow.REPO / "1"
+            folder.mkdir(parents=True)
+            row["events"] = []
+            for i, change in enumerate(({}, dict(head=head.sha), dict(pending=True),
+                                        dict(intent="other"), dict(target="other")), 1):
+                record = dict(prior, round=i, attempt=i, gaps=[f"gap-{i}"],
+                              coverage=[dict(case="row", observation=f"saw-{i}")])
+                record.update(change)
+                (folder / f"round-{i}.json").write_text(json.dumps(record))
+            data = flow.context("1", row, head)
+            self.assertIn("+repair", data["repair_diff"])
+            for i in range(1, 6):
+                self.assertEqual(f"gap-{i}" in data["evidence"], i == 1)
+                self.assertEqual(f"saw-{i}" in data["evidence"], i == 1)
             rev["base"] = head.sha
-            row["events"] = [prior]
+            row["events"] = [dict(prior, round=6)]
             data = flow.context("1", row, head)
             self.assertNotIn("repair_diff", data)
             for field in ("baseline_paths", "combined_paths"):
@@ -240,7 +254,13 @@ class Scheduling(unittest.TestCase):
             self.assertEqual(rows, self.rows)
 
     def test_blocked_code_requires_typed_causes(self):
-        argv = ["flow", "log", "--pr", "1", "code", "--round", "1", "--result", "blocked",
+        self.check_causes("code")
+
+    def test_blocked_preflight_requires_typed_causes(self):
+        self.check_causes("preflight")
+
+    def check_causes(self, kind):
+        argv = ["flow", "log", "--pr", "1", kind, "--round", "1", "--result", "blocked",
                 "--note", "Possible overwrite"]
         with flow.ledger() as rows:
             rows.update(self.rows)
@@ -249,6 +269,8 @@ class Scheduling(unittest.TestCase):
             for suffix in ([], ["--cause", "typo", "writer"], ["--cause", "proof", "writer"] * 2):
                 with patch("sys.argv", argv + suffix), self.assertRaises(ValueError):
                     flow.main()
+                with flow.ledger() as rows:
+                    self.assertEqual(rows, self.rows)
             with patch("sys.argv", argv + ["--cause", "proof", "writer"]):
                 self.assertEqual(flow.main()["events"][-1]["causes"], [dict(kind="proof", key="writer")])
 

@@ -2195,6 +2195,42 @@ class FollowUpReviewRounds(unittest.TestCase):
             self.assertFalse(local.same_inputs(after, ci.sha), name)
             ci = after
 
+    def test_sixth_repair_needs_a_change_since_latest_rejection(self):
+        path = "App/Sources/Demo.swift"
+        data = dict(state="open", title="Demo", body="## Intent\nPreserve selection.",
+                    base=dict(ref="main", sha=self.base, repo={"owner": {"id": 1}}), head={})
+        directory = local.REVIEW_STATE / local.REPO / str(PR)
+        directory.mkdir(parents=True)
+        history = {}
+        for i in range(1, 6):
+            self.write(path, f"change {i}")
+            head = data["head"]["sha"] = self.commit()
+            failed = dict(owner=1, state="failure", context=gate.context(PR, "review"))
+            history[head] = [failed, dict(failed, state="pending", id=i)]
+            record = dict(gate.revision(data), round=i, attempt=i, approved=False,
+                          gaps=["[P1] missing proof"], causes=[dict(key=f"cause-{i}", kind="proof")])
+            if i >= 4:
+                record["owner_follow_up"] = "Repair"
+            local.save_round(directory / f"round-{i}.json", record)
+        self.git("commit", "--allow-empty", "-qm", "Same patch")
+        data["head"]["sha"] = self.git("rev-parse", "HEAD")
+        packet = self.root / ".git/sixth"
+        with patch("sys.argv", ["acceptance", "plan", "--pr", str(PR), "--owner-follow-up",
+                                "--reason", "Check new repair", "--packet", str(packet)]), \
+                patch.object(local, "ROOT", self.root), patch.object(gate, "request", return_value=(data, [path])), \
+                patch.object(gate, "statuses", side_effect=lambda _, sha: history[sha]), patch("builtins.print"), \
+                patch.object(local, "review") as model, patch.object(local, "publish") as publish:
+            with self.assertRaisesRegex(ValueError, "changed PR diff"):
+                local.main()
+            self.assertFalse(packet.exists())
+            self.write(path, "real repair")
+            data["head"]["sha"] = self.commit()
+            local.main()
+            self.assertIn("+real repair", packet.read_text())
+            self.assertIn("cause-5", packet.read_text())
+            model.assert_not_called()
+            publish.assert_not_called()
+
     def test_sync_approval(self):
         self.sync_comparison(True)
 

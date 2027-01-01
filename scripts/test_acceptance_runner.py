@@ -393,7 +393,16 @@ class Commands(unittest.TestCase):
             self.assertEqual(self.status[0]["state"], "failure")
             with local.review_history(self.pr) as (_, last):
                 self.assertEqual(last["gaps"], result["gaps"])
+                self.assertEqual(last["causes"], result["causes"])
+                self.assertEqual(last["analysis"], result["analysis"])
                 self.assertFalse(last["approved"])
+            second = self.work / "second"
+            self.command("plan", "--packet", str(second))
+            self.assertIn(gate.json_text(result["causes"]), second.read_text())
+            self.assertIn(result["analysis"], second.read_text())
+            saved = json.loads(next(self.work.glob("input.*.review.json")).read_text())
+            self.assertEqual(saved["intent"], self.scope["intent"])
+            self.assertEqual(saved["target"], self.scope["target"])
 
     def test_verdict_writes_are_exclusive_and_failed_writes_are_retryable(self):
         destination = self.work / "verdict.json"
@@ -787,6 +796,18 @@ class Commands(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "failed owner"):
                 self.command("plan", *opts)
             self.previous_status[old][1]["id"] = n
+            earlier = self.previous_status["3" * 40][1]
+            earlier["id"] = 97
+            with self.assertRaisesRegex(ValueError, "failed owner"):
+                self.command("plan", *opts)
+            earlier["id"] = 3
+            if n >= 6:
+                local.save_round(path, dict(record, progress_repair=False))
+                with patch.object(local, "review") as model, self.assertRaisesRegex(ValueError, "Missing tracked"):
+                    self.command("review", *opts)
+                model.assert_not_called()
+                self.assertFalse(self.status)
+                local.save_round(path, record)
             self.command("plan", *opts)
             self.assertIn("Checked 1", packet.read_text())
             self.assertIn(f"Checked {n}", packet.read_text())
@@ -803,16 +824,17 @@ class Commands(unittest.TestCase):
             verdict = dict(head=self.head, approved=True, analysis="Resolved", gaps=[], causes=[], notes=[],
                            coverage=[dict(case="folders/add", observation="Row visible"),
                                      dict(case="@release/folders", observation="Optimized build")])
+            superseded = earlier if n == 6 else self.previous_status[old][1]
             def decide(*args, **kwargs):
-                if n == 6:
-                    self.previous_status[old][1]["id"] += 1
+                if n in (5, 6):
+                    superseded["id"] += 1
                 return verdict
             with patch.object(local, "review", side_effect=decide):
-                if n == 6:
+                if n in (5, 6):
                     with self.assertRaisesRegex(ValueError, "failed owner"):
                         self.command("review", *opts)
                     self.assertEqual(self.status[0]["state"], "failure")
-                    self.previous_status[old][1]["id"] = n
+                    superseded["id"] -= 1
                 else:
                     self.command("review", *opts)
                     self.assertEqual(self.status[0]["state"], "success")
@@ -827,6 +849,14 @@ class Commands(unittest.TestCase):
                        analysis="Prior evidence", gaps=["[P1] old finding"])
             local.save_round(directory / "round-1.json", old)
         self.data["title"] = "New purpose"
+        explicit = self.work / "explicit"
+        prev = self.work / "previous"
+        prev.write_text(json.dumps(dict(approved=False, gaps=old["gaps"])))
+        with patch.object(local, "review") as model, self.assertRaisesRegex(ValueError, "changed goal"):
+            self.command("plan", "--packet", str(explicit), "--round", "2", "--previous-verdict", str(prev))
+        model.assert_not_called()
+        self.assertFalse(self.status)
+        self.assertFalse(explicit.exists())
         self.render = Mock(return_value="Full review")
         packet = self.work / "different"
         self.command("plan", "--packet", str(packet))
@@ -1360,6 +1390,35 @@ class Commands(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Interrupted review"):
             self.command("review", "--packet", str(packet))
         self.assertFalse(self.status)
+
+    def test_interrupted_handoff_binds_the_goal_and_carries_causes(self):
+        self.render = lambda goal, *_, **kw: gate.json_text(kw)
+        prev = self.work / "prior"
+        rejected = dict(gate.revision(self.data), approved=False, gaps=["[P1] old proof"],
+                        causes=[dict(key="backup", kind="proof")])
+        packet = self.work / "second"
+        opts = ("--round", "2", "--previous-verdict", str(prev), "--packet", str(packet))
+        for change in (dict(target="next"), dict(intent="other"), dict(causes=[])):
+            prev.write_text(json.dumps(dict(rejected, **change)))
+            with self.assertRaises(ValueError):
+                self.command("plan", *opts)
+            self.assertFalse(packet.exists())
+        prev.write_text(json.dumps(rejected))
+        self.command("plan", *opts)
+        self.assertIn("backup", packet.read_text())
+        with patch.object(local, "review", side_effect=TimeoutError), self.assertRaises(TimeoutError):
+            self.command("review", *opts)
+        with local.review_history(self.pr) as (_, last):
+            self.assertEqual(last["intent"], rejected["intent"])
+            self.assertEqual(last["causes"], rejected["causes"])
+            self.assertNotIn("attempt", last)
+        retry = self.work / "retry"
+        self.command("plan", "--packet", str(retry))
+        self.assertEqual(packet.read_bytes(), retry.read_bytes())
+        self.data["title"] = "Changed goal"
+        changed = self.work / "changed"
+        self.command("plan", "--packet", str(changed))
+        self.assertEqual(json.loads(changed.read_text()), dict(review_round=1, prior_gaps=[]))
 
     def test_retry_preserves_imported_round_and_rejects_empty_findings(self):
         self.render = lambda goal, *_, **kw: gate.json_text(kw)

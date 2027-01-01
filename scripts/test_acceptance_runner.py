@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the supervised commands without contacting GitHub or a signing machine."""
 
+import argparse
 import hashlib
 import io
 import json
@@ -15,6 +16,7 @@ from unittest.mock import Mock, patch
 import zipfile
 
 import acceptance as local
+import acceptance_flow as flow
 import check_acceptance_coverage as gate
 
 DATED = "## Real-machine result (2026-12-19)\n- Both probes passed.\n"
@@ -224,7 +226,7 @@ class Commands(unittest.TestCase):
         def api(path, *opts):
             if path == "user":
                 return self.authenticated
-            self.assertTrue(path.endswith("/pulls/4"))
+            self.assertTrue(path.endswith(f"/pulls/{self.pr}"))
             return json.dumps(self.data)
 
         def history(*args):
@@ -757,6 +759,79 @@ class Commands(unittest.TestCase):
         for middle in (a, b):
             with self.assertRaisesRegex(ValueError, "wrong-copy"):
                 local.check_progress([a, middle, dict(a, gaps=["[P1] reworded finding"])])
+
+    def test_diagnosis_binds_both_histories_and_only_resumes_review(self):
+        for change in (False, True):
+            with self.subTest(change=change):
+                self.pr += 1
+                self.status = []
+                self.diagnosed_repair(change)
+
+    def diagnosed_repair(self, change):
+        rev = gate.revision(self.data)
+        folder = local.REVIEW_STATE / local.REPO / str(self.pr)
+        folder.mkdir(parents=True)
+        self.previous_status = {}
+        ledger = local.REVIEW_STATE.parent / "flow/pilot.json"
+        ledger.parent.mkdir(exist_ok=True)
+        row = dict(status="active", revisions=[rev], events=[])
+        for n in range(1, 4):
+            old = dict(rev, head=str(n)*40, round=n)
+            saved = dict(old, attempt=n, approved=False, gaps=["[P1] missing"],
+                         causes=[dict(key="proof" if n != 2 else "other", kind="proof")])
+            local.save_round(folder / f"round-{n}.json", saved)
+            row["events"].append(dict(old, kind="code", result="blocked",
+                                      causes=[dict(key="row", kind="defect")]))
+        failed = dict(context=gate.context(self.pr, "review"), owner=1, state="failure")
+        self.previous_status[old["head"]] = [failed, dict(failed, state="pending", id=3)]
+        opts = ("--owner-follow-up", "--reason", "Verify repair", "--packet", str(self.work / f"fourth-{change}"))
+        def save():
+            ledger.write_text(json.dumps({str(self.pr): row}))
+        def refused():
+            save()
+            with patch.object(local, "review") as model, self.assertRaisesRegex(ValueError, "recurring"):
+                self.command("review", *opts)
+            model.assert_not_called()
+            self.assertFalse(self.status)
+            self.assertFalse((folder / "round-4.json").exists())
+        refused()
+        args = argparse.Namespace(kind="diagnosis", round=3, result=None, seconds=None, cause=None,
+                                  note="Independent checks verified both findings. User chose to continue.")
+        with patch.object(flow, "scope", side_effect=lambda key: sorted(
+                [json.loads(p.read_text()) for p in folder.glob("round-*.json")], key=lambda r: r["round"])):
+            for change in (dict(round=2), dict(note=" "), dict(result="approved")):
+                with patch.dict(vars(args), change), self.assertRaisesRegex(ValueError, "stalled round"):
+                    flow.record(str(self.pr), row, args, 10)
+            flow.record(str(self.pr), row, args, 11)
+            self.assertEqual(flow.summary(str(self.pr), row)["used"], 3)
+        self.assertEqual(row["events"][-1]["keys"], ["proof", "row"])
+        with patch.dict(row["events"][0], note="Changed evidence"):
+            refused()
+        local.save_round(folder / "round-3.json", dict(saved, gaps=["[P1] new evidence"]))
+        refused()
+        local.save_round(folder / "round-3.json", saved)
+        save()
+        with patch.dict(self.previous_status[old["head"]][1], id=8), self.assertRaisesRegex(ValueError, "failed owner"):
+            self.command("plan", *opts)
+        self.command("plan", *opts)
+        self.assertFalse(self.status)
+        verdict = dict(head=self.head, approved=True, analysis="Checked path", gaps=[], notes=[],
+                       coverage=[dict(case="folders/add", observation="Row visible"),
+                                 dict(case="@release/folders", observation="Optimized build")])
+        def review(*args, **kwargs):
+            if change:
+                row["events"][0]["note"] = "Changed while reviewing"
+                save()
+            return verdict
+        with patch.object(local, "review", side_effect=review) as model:
+            if change:
+                with self.assertRaisesRegex(ValueError, "recurring"):
+                    self.command("review", *opts)
+            else:
+                self.command("review", *opts)
+        model.assert_called_once()
+        self.assertEqual(self.status[0]["state"], "failure" if change else "success")
+        self.assertEqual(json.loads((folder / "round-3.json").read_text()), saved)
 
     def test_progress_repairs_and_hard_stop(self):
         rev = gate.revision(self.data)

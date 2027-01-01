@@ -2206,7 +2206,13 @@ class FollowUpReviewRounds(unittest.TestCase):
     def test_sync_repair_superseded(self):
         self.sync_comparison(False, "supersede")
 
-    def sync_comparison(self, approve, repair="approve"):
+    def test_sync_repair_round_six(self):
+        self.sync_comparison(False, start=4)
+
+    def test_sync_repair_round_seven(self):
+        self.sync_comparison(False, start=5)
+
+    def sync_comparison(self, approve, repair="approve", start=3):
         path = "App/Sources/Demo.swift"
         self.write(path, "v2")
         guide = "docs/demo.md"
@@ -2218,8 +2224,8 @@ class FollowUpReviewRounds(unittest.TestCase):
         first.update(gate.revision(data))
         directory = local.REVIEW_STATE / local.REPO / str(PR)
         directory.mkdir(parents=True)
-        source = directory / "round-3.json"
-        record = dict(first, round=3, attempt=9, approved=True, gaps=[])
+        source = directory / f"round-{start}.json"
+        record = dict(first, round=start, attempt=9, approved=True, gaps=[])
         local.save_round(source, record)
         original = source.read_bytes()
         success = dict(context=gate.context(PR, "review"), owner=1, state="success",
@@ -2266,7 +2272,7 @@ class FollowUpReviewRounds(unittest.TestCase):
             command("plan")
         reviewer.assert_not_called()
         self.assertFalse(posted)
-        self.assertFalse((directory / "round-4.json").exists())
+        self.assertFalse((directory / f"round-{start+1}.json").exists())
         self.write(guide, "approved guide")
         data["head"]["sha"] = self.commit()
         for change in (dict(owner=2), dict(state="failure"), dict(id=12)):
@@ -2274,7 +2280,7 @@ class FollowUpReviewRounds(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "matching independent"):
                 command("plan")
         prior[1] = pending
-        with patch.object(local, "shared_round", return_value=5), self.assertRaisesRegex(ValueError, "prior independent"):
+        with patch.object(local, "shared_round", return_value=start+2), self.assertRaisesRegex(ValueError, "prior independent"):
             command("plan")
         source.rename(directory / "round-2.json")
         local.save_round(directory / "round-2.json", dict(record, round=2))
@@ -2296,7 +2302,7 @@ class FollowUpReviewRounds(unittest.TestCase):
             command("review")
         reviewer.assert_not_called()
         self.assertFalse(posted)
-        destination = directory / "round-4.json"
+        destination = directory / f"round-{start+1}.json"
         self.assertFalse(destination.exists())
         pending["id"] = 9
         gaps = [] if approve else ["[P1] Missing observation"]
@@ -2339,9 +2345,38 @@ class FollowUpReviewRounds(unittest.TestCase):
             return
         with self.assertRaisesRegex(ValueError, "changed PR diff"):
             command("plan", mode)
+        def refuse(reason):
+            with self.assertRaisesRegex(ValueError, reason):
+                command("plan", mode)
+            self.assertFalse(packet.exists())
+            self.assertFalse((directory / f"round-{start+2}.json").exists())
+            self.assertFalse(posted)
+
+        self.git("switch", "-q", "--detach", data["base"]["sha"])
+        self.write("upstream", "advanced")
+        data["base"]["sha"] = self.commit()
+        self.write(path, "fixed")
+        self.write(guide, "approved guide")
+        data["head"]["sha"] = self.commit()
+        refuse("must include")
+        self.git("switch", "-q", "--detach", rejected)
         self.write(path, "fixed")
         data["head"]["sha"] = self.commit()
-        with patch.object(local, "shared_round", return_value=6), self.assertRaisesRegex(ValueError, "rejected synchronization"):
+        refuse("must include")
+        self.git("merge", "-q", "--no-edit", data["base"]["sha"])
+        data["head"]["sha"] = self.git("rev-parse", "HEAD")
+        for change in (dict(owner_sync=False), dict(gaps=[]), dict(target="other"),
+                       dict(pending=True), dict(owner_follow_up=" ")):
+            local.save_round(destination, dict(saved, **change))
+            refuse("Interrupted|rejected synchronization")
+        local.save_round(destination, saved)
+        data["base"]["ref"] = "other"
+        refuse("rejected synchronization")
+        local.save_round(destination, dict(saved, target="other"))
+        refuse("rejected synchronization")
+        local.save_round(destination, saved)
+        data["base"]["ref"] = "main"
+        with patch.object(local, "shared_round", return_value=start+3), self.assertRaisesRegex(ValueError, "rejected synchronization"):
             command("plan", mode)
         data["title"] += " changed"
         with self.assertRaisesRegex(ValueError, "rejected synchronization"):
@@ -2381,7 +2416,7 @@ class FollowUpReviewRounds(unittest.TestCase):
         self.assertEqual(reviewer.call_args.args[1], text)
         self.assertEqual([s["state"] for s in posted], ["success" if repair == "approve" else "failure", "pending"])
         self.assertEqual(destination.read_bytes(), before)
-        result = json.loads((directory / "round-5.json").read_bytes())
+        result = json.loads((directory / f"round-{start+2}.json").read_bytes())
         self.assertTrue(result["sync_repair"])
         self.assertEqual(result["approved"], repair != "reject")
         packet.unlink()

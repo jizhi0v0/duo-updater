@@ -55,6 +55,7 @@ public enum MachOImports {
         /// `segment_command_64`, followed by its `section_64` headers. Only walked
         /// for the one section `GoBuildInfo` needs; see `goBuildInfo`.
         static let segment64: UInt32 = 0x0000_0019
+        static let chainedFixups: UInt32 = 0x8000_0034
     }
 
     /// `CPU_TYPE_ARM64` — the slice we prefer inside a universal binary. DuoUpdater
@@ -116,6 +117,11 @@ public enum MachOImports {
         /// `goBuildInfo`, it costs nothing but the headers already in hand.
         public let sections: [Section]
 
+        /// Resolve in-image pointers only when a caller needs the data section.
+        /// File offsets include a possible fat header. VM addresses never do.
+        let imageBase: UInt64?
+        let chainedFixups: FileRange?
+
         /// The section named `name` in segment `segment`, if the image has one.
         public func section(_ segment: String, _ name: String) -> Section? {
             sections.first { $0.segment == segment && $0.name == name }
@@ -131,7 +137,16 @@ public enum MachOImports {
         /// zero-fill section, which has no bytes in the file.
         public let range: FileRange
 
+        let address: UInt64
+        let segmentIndex: Int
+
         public init(segment: String, name: String, range: FileRange) {
+            self.init(segment: segment, name: name, range: range, address: 0, segmentIndex: 0)
+        }
+
+        init(segment: String, name: String, range: FileRange, address: UInt64, segmentIndex: Int) {
+            self.segmentIndex = segmentIndex
+            self.address = address
             self.segment = segment
             self.name = name
             self.range = range
@@ -283,6 +298,8 @@ public enum MachOImports {
         var sdks: [BuildSDK] = []
         var goBuildInfo: FileRange?
         var sections: [Section] = []
+        var imageBase: UInt64?, chainedFixups: FileRange?
+        var segmentIndex = 0
         var cursor = 0
         for _ in 0..<commandCount {
             guard cursor + 8 <= region.count,
@@ -314,15 +331,21 @@ public enum MachOImports {
                 let platform = cmd == LoadCommand.versionMinMacOSX
                     ? BuildSDK.Platform.macOS : BuildSDK.Platform.iOS
                 if let found = BuildSDK(platform: platform, packed: sdk) { sdks.append(found) }
+            } else if cmd == LoadCommand.chainedFixups, size >= 16,
+                      let offset = region.u32(at: cursor + 8), let length = region.u32(at: cursor + 12) {
+                chainedFixups = FileRange(offset: sliceOffset + UInt64(offset), size: UInt64(length))
             } else if cmd == LoadCommand.segment64,
                       let found = segmentSections(in: region, segmentAt: cursor, size: Int(size)) {
+                let segment = region.cString(from: cursor + 8, upTo: cursor + 24)
+                if segment == "__TEXT" { imageBase = region.u64(at: cursor + 24) }
                 // A section's `offset` counts from the start of its own slice,
                 // not of the file.
                 for section in found {
                     let placed = Section(
                         segment: section.segment, name: section.name,
                         range: FileRange(offset: section.offset == 0 ? 0 : sliceOffset + section.offset,
-                                         size: section.size))
+                                         size: section.size),
+                        address: section.address, segmentIndex: segmentIndex)
                     sections.append(placed)
                     // By name alone and in whichever segment holds it, as Go's own
                     // `debug/buildinfo` looks it up (`machoExe.DataStart`, Go
@@ -332,10 +355,12 @@ public enum MachOImports {
                     }
                 }
             }
+            if cmd == LoadCommand.segment64 { segmentIndex += 1 }
             cursor += Int(size)
         }
         return LoadCommands(dylibs: names, buildSDK: BuildSDK.preferred(among: sdks),
-                            goBuildInfo: goBuildInfo, sections: sections)
+                            goBuildInfo: goBuildInfo, sections: sections,
+                            imageBase: imageBase, chainedFixups: chainedFixups)
     }
 
     /// One segment's section headers. Offsets are relative to the slice.
@@ -347,7 +372,7 @@ public enum MachOImports {
     /// its sections are skipped rather than half-read.
     private static func segmentSections(
         in region: Data, segmentAt start: Int, size: Int
-    ) -> [(segment: String, name: String, offset: UInt64, size: UInt64)]? {
+    ) -> [(segment: String, name: String, offset: UInt64, size: UInt64, address: UInt64)]? {
         let segmentHeader = 72, sectionHeader = 80
         guard size >= segmentHeader, let count = region.u32(at: start + 64),
               segmentHeader + Int(count) * sectionHeader <= size
@@ -357,14 +382,13 @@ public enum MachOImports {
             let raw = region[from..<region.index(from, offsetBy: 16)].prefix { $0 != 0 }
             return String(decoding: raw, as: UTF8.self)
         }
-        var found: [(segment: String, name: String, offset: UInt64, size: UInt64)] = []
+        var found: [(segment: String, name: String, offset: UInt64, size: UInt64, address: UInt64)] = []
         for index in 0..<Int(count) {
             let section = start + segmentHeader + index * sectionHeader
-            guard let low = region.u32(at: section + 40), let high = region.u32(at: section + 44),
+            guard let address = region.u64(at: section + 32), let size = region.u64(at: section + 40),
                   let offset = region.u32(at: section + 48)
             else { continue }
-            found.append((name(at: section + 16), name(at: section), UInt64(offset),
-                          UInt64(high) << 32 | UInt64(low)))
+            found.append((name(at: section + 16), name(at: section), UInt64(offset), size, address))
         }
         return found
     }
@@ -403,6 +427,11 @@ private extension Data {
         return self[start..<index(start, offsetBy: 4)].withUnsafeBytes {
             $0.loadUnaligned(as: UInt32.self).littleEndian
         }
+    }
+
+    func u64(at offset: Int) -> UInt64? {
+        guard offset >= 0, offset + 8 <= count else { return nil }
+        return withUnsafeBytes { $0.loadUnaligned(fromByteOffset: offset, as: UInt64.self).littleEndian }
     }
 
     /// NUL-terminated string starting at `offset`, never reading past `limit`.

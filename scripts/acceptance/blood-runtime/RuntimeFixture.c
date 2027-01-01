@@ -90,13 +90,60 @@ static const struct {
 } pcln = {0xfffffff1, 0x08040000, 3, 0, 0, 72, 72+sizeof(NAMES), 0, 0, 0, NAMES};
 #endif
 
+// Model the observed 64-bit rustc Location layout. String literals go in
+// __TEXT,__cstring and the linker fixes up their addresses in __DATA_CONST.
+struct location {
+    const char *file;
+    uint64_t length;
+    uint32_t line, column;
+};
+#define LOC(path, line) {path, sizeof(path) - 1, line, 6}
+#define FILE_PAIR(path) LOC(path, 19), LOC(path, 57)
+#ifdef FIXTURE_oldData
+#define RECORDS __attribute__((used,section("__DATA,__const"))) static const struct location
+#else
+#define RECORDS __attribute__((used,section("__DATA_CONST,__const"))) static const struct location
+#endif
+
+#if defined(FIXTURE_rust)
+#define WINDOW "/build/project//crates/gpui/src/window.rs"
+#elif defined(FIXTURE_seam)
+#define WINDOW "/build/project/gpui-0.3.0//src/window.rs"
+#else
+#define WINDOW "crates/gpui/src/window.rs"
+#endif
+#define SCENE "crates/gpui/src/scene.rs"
+#if defined(FIXTURE_rust) || defined(FIXTURE_gpuiOnly) || defined(FIXTURE_seam) || defined(FIXTURE_conflict) || defined(FIXTURE_pathOnly) || defined(FIXTURE_mixed)
+RECORDS gui[] = { FILE_PAIR(WINDOW), FILE_PAIR(SCENE) };
+#elif defined(FIXTURE_badAddress)
+RECORDS gui[] = { FILE_PAIR(WINDOW), LOC(SCENE, 19), {&SCENE[1], sizeof(SCENE) - 2, 57, 6} };
+#elif defined(FIXTURE_badLength)
+RECORDS gui[] = { FILE_PAIR(WINDOW), LOC(SCENE, 19), {SCENE, sizeof(SCENE), 57, 6} };
+#elif defined(FIXTURE_badColumn)
+RECORDS gui[] = { FILE_PAIR(WINDOW), LOC(SCENE, 19), {SCENE, sizeof(SCENE) - 1, 57, 0} };
+#elif defined(FIXTURE_badLine)
+RECORDS gui[] = { FILE_PAIR(WINDOW), LOC(SCENE, 19), LOC(SCENE, 0) };
+#elif defined(FIXTURE_duplicate)
+RECORDS gui[] = { FILE_PAIR(WINDOW), LOC(SCENE, 19), LOC(SCENE, 19) };
+#endif
+#if defined(FIXTURE_oldData) || defined(FIXTURE_painter) || defined(FIXTURE_wgpu) || defined(FIXTURE_unsupported) || defined(FIXTURE_conflict) || defined(FIXTURE_wrongImpl) || defined(FIXTURE_mixed)
+RECORDS immediate[] = { FILE_PAIR("registry/egui-0.33.3/src/context.rs"),
+                        FILE_PAIR("registry/egui-0.33.3/src/ui.rs") };
+#endif
+#if defined(FIXTURE_standaloneNSH)
+__attribute__((used,section("__TEXT,__const")))
+static const char entry[] = "run_app must be called on the main thread";
+#endif
+
 // Model Rust's implementation strings separately from its panic locations.
 // Keep the wrong-section and missing-path cases independent.
-#if defined(FIXTURE_rust) || defined(FIXTURE_gpuiOnly) || defined(FIXTURE_seam) || defined(FIXTURE_wrongImpl) || defined(FIXTURE_conflict) || defined(FIXTURE_docOnly)
+#if defined(FIXTURE_rust) || defined(FIXTURE_gpuiOnly) || defined(FIXTURE_seam) || defined(FIXTURE_wrongImpl) || \
+    defined(FIXTURE_conflict) || defined(FIXTURE_docOnly) || defined(FIXTURE_badAddress) || defined(FIXTURE_badLength) || \
+    defined(FIXTURE_badColumn) || defined(FIXTURE_badLine) || defined(FIXTURE_duplicate)
 __attribute__((used,section("__TEXT,__const")))
 static const char app[] = "gpui::app::App";
 #endif
-#if defined(FIXTURE_painter) || defined(FIXTURE_wgpu) || defined(FIXTURE_unsupported) || defined(FIXTURE_conflict) || defined(FIXTURE_docOnly)
+#if defined(FIXTURE_oldData) || defined(FIXTURE_painter) || defined(FIXTURE_wgpu) || defined(FIXTURE_unsupported) || defined(FIXTURE_conflict) || defined(FIXTURE_docOnly) || defined(FIXTURE_mixed)
 __attribute__((used,section("__TEXT,__const")))
 static const char context[] = "egui::context::Context";
 #endif
@@ -105,6 +152,17 @@ int main(void) {
     puts("/build/gpui-migration/Window.m");
     puts("https://example.org/egui-guide");
     puts("/images/gpui-logo.png");
+#ifdef FIXTURE_docOnly
+    puts("source=//docs.example.org/gpui-0.3.0/src/app.rs");
+    puts("crates/gpui/src/window.rs");
+    puts("registry/egui-0.33.3/src/context.rs");
+    puts("egui/src/ui.rs");
+#endif
+#if defined(FIXTURE_standaloneNSH) || defined(FIXTURE_noAssertion)
+    puts("crates/nsh-core/src/core/mod.rs");
+    puts("crates/nsh-platform-macos/src/app.rs");
+    puts("run_app must be called on the main thread"); // Wrong section alone must not count.
+#endif
     puts("Documentation: //docs.example.org/gpui-0.3.0/src/app.rs");
     puts("See //docs.example.org/egui-0.33.3/src/context.rs");
     puts("//docs.example.org/gpui-0.3.0/src/app.rs");

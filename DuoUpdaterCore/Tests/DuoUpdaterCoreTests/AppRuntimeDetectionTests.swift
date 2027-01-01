@@ -303,6 +303,74 @@ private func cstrings(_ paths: String...) -> AppRuntimeDetector.CStringReader {
     #expect(!matches(data.count + 1))
 }
 
+/// A thin Mach-O with compiler locations for just the specified source files.
+/// Use a nonzero VM base. The scanner must resolve addresses, not file offsets.
+private func writeLocations(_ paths: [String], in bundle: URL, lines: [UInt32] = [12, 35]) throws {
+    let base: UInt64 = 0x1_0000_0000
+    var image = Data(repeating: 0, count: 512)
+    func put<T: FixedWidthInteger>(_ value: T, at offset: Int) {
+        withUnsafeBytes(of: value.littleEndian) { image.replaceSubrange(offset..<(offset + $0.count), with: $0) }
+    }
+    func name(_ text: String, _ offset: Int) {
+        image.replaceSubrange(offset..<(offset + text.utf8.count), with: text.utf8)
+    }
+    put(UInt32(0xfeedfacf), at: 0)
+    put(UInt32(2), at: 16)
+    put(UInt32(304), at: 20)
+    func section(_ command: Int, _ segment: String, _ section: String, start: Int) {
+        put(UInt32(0x19), at: command)
+        put(UInt32(152), at: command + 4)
+        name(segment, command + 8)
+        put(base + (start == 512 ? 0 : UInt64(start)), at: command + 24)
+        put(UInt32(1), at: command + 64)
+        name(section, command + 72)
+        name(segment, command + 88)
+        put(base + UInt64(start), at: command + 104)
+        put(UInt64(image.count - start), at: command + 112)
+        put(UInt32(start), at: command + 120)
+    }
+    let files = paths.map { path in
+        let offset = image.count
+        image.append(contentsOf: path.utf8)
+        image.append(0)
+        return (offset, path.utf8.count)
+    }
+    section(32, "__TEXT", "__cstring", start: 512)
+    while image.count % 8 != 0 { image.append(0) }
+    let records = image.count
+    for (offset, length) in files {
+        for line in lines {
+            let i = image.count
+            image.append(Data(repeating: 0, count: 24))
+            put(base + UInt64(offset), at: i)
+            put(UInt64(length), at: i + 8)
+            put(line, at: i + 16)
+            put(UInt32(7), at: i + 20)
+        }
+    }
+    section(184, "__DATA_CONST", "__const", start: records)
+    try image.write(to: bundle.appendingPathComponent("Contents/MacOS/Stub"))
+}
+
+@Test func documentationAndCoincidentalReferencesAreNotCompilerLocations() throws {
+    let builder = try BundleBuilder(); defer { builder.cleanUp() }
+    let bundle = try builder.app("Documentation")
+    let doc = "source=//docs.example.org/gpui-0.3.0/src/app.rs"
+    let app = "/構築/gpui/src/app.rs", scene = "/構築/gpui/src/scene.rs"
+    let constants = cstrings("gpui::app::App")
+    #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings(doc, app, scene),
+                   constants: constants) == .native)
+    for (sources, lines) in [([app, app], [12, 13]), ([app, scene], [12, 12]),
+                             ([app, scene], [0, 32]), ([app, "other/src/lib.rs"], [12, 13])] {
+        try writeLocations(sources, in: bundle, lines: lines.map(UInt32.init))
+        #expect(detect(bundle, libraries: reader(appKit), cstrings: AppRuntimeDetector.cstrings(at:),
+                       constants: constants) == .native)
+    }
+    try writeLocations([app, scene], in: bundle)
+    #expect(detect(bundle, libraries: reader(appKit), cstrings: AppRuntimeDetector.cstrings(at:),
+                   constants: constants) == .gpui)
+}
+
 @Test func gpuiIsReadFromTheCratePathsInTheExecutable() throws {
     // The three shapes found in the installed apps: Zed's own workspace, a git
     // checkout of Zed's repo (Reviu, Waku), and the crates.io fork (Herdr, disktree).
@@ -318,7 +386,8 @@ private func cstrings(_ paths: String...) -> AppRuntimeDetector.CStringReader {
         "/Users/ci/.cargo/git/checkouts/zed-0123456789abcdef/f5ee27f/crates/gpui/src/window.rs",
         "/Users/ci/.cargo/registry/src/index.crates.io-0123456789abcdef/gpui-pre-0.3.6/src/app.rs",
     ] {
-        #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings(path),
+        try writeLocations([path, "crates/gpui/src/lib.rs"], in: bundle)
+        #expect(detect(bundle, libraries: reader(appKit), cstrings: AppRuntimeDetector.cstrings(at:),
                        constants: cstrings("gpui::app::App")) == .gpui, "\(path)")
     }
 }
@@ -331,7 +400,8 @@ private func cstrings(_ paths: String...) -> AppRuntimeDetector.CStringReader {
         "/Users/ci/.cargo/registry/src/index.crates.io-0123456789abcdef/egui-0.36.2/src/context.rs",
         "/Users/ci/.cargo/git/checkouts/egui-0123456789abcdef/ba6790f/crates/egui/src/ui.rs",
     ] {
-        #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings(path),
+        try writeLocations([path, "crates/egui/src/lib.rs"], in: bundle)
+        #expect(detect(bundle, libraries: reader(appKit), cstrings: AppRuntimeDetector.cstrings(at:),
                        constants: cstrings("egui::context::Context")) == .egui, "\(path)")
     }
 }
@@ -341,6 +411,7 @@ private func cstrings(_ paths: String...) -> AppRuntimeDetector.CStringReader {
     let bundle = try builder.app("SourceBrowser")
     let gpui = "crates/gpui/src/app.rs", egui = "/registry/egui-0.33.3/src/context.rs"
     let app = "gpui::app::App", context = "egui::context::Context"
+    try writeLocations([gpui, "gpui/src/scene.rs", egui, "egui/src/ui.rs"], in: bundle)
     for (path, other) in [(gpui, context), (egui, app)] {
         #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings(path)) == .native)
         #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings(path, app, context),
@@ -369,7 +440,9 @@ private func cstrings(_ paths: String...) -> AppRuntimeDetector.CStringReader {
 @Test func unrelatedRustPathsCannotDisplaceTauriOrEgui() throws {
     let builder = try BundleBuilder(); defer { builder.cleanUp() }
     let bundle = try builder.app("Shell")
+    try writeLocations(["/registry/egui-0.33.3/src/context.rs", "egui/src/ui.rs"], in: bundle)
     for path in [
+        "source=//docs.example.org/gpui-0.3.0/src/app.rs",
         "Documentation: //docs.example.org/gpui-0.3.0/src/app.rs",
         "See //docs.example.org/gpui/src/app.rs",
         "//docs.example.org/gpui-0.3.0/src/app.rs", "//docs.example.org/egui/src/context.rs",
@@ -454,6 +527,7 @@ private func nshSourceRunner() -> AppRuntimeDetector.CStringReader {
         }, constants: { _ in evidence.contains(entry) ? Data(entry.utf8) : nil }) == .native)
     }
     // Merely embedding AppView does not link run_app's panic message.
+    try writeLocations(["crates/gpui/src/scene.rs", "crates/gpui/src/app.rs"], in: bundle)
     #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings(
         core, platform, "crates/gpui/src/scene.rs"), constants: cstrings("gpui::app::App")) == .gpui)
 }
@@ -463,6 +537,7 @@ private func nshSourceRunner() -> AppRuntimeDetector.CStringReader {
     // A GPUI app embedding NSH's `AppView` links the crate and ships no payload:
     // it is a GPUI app.
     let embedding = try builder.app("Host")
+    try writeLocations(["gpui-fast-0.1.9/src/scene.rs", "gpui-fast-0.1.9/src/app.rs"], in: embedding)
     #expect(detect(embedding, libraries: reader(appKit), cstrings: nshGPUIRunner(),
                    constants: cstrings("gpui::app::App")) == .gpui)
     #expect(detect(embedding, libraries: reader(appKit), cstrings: nshAppKitRunner()) == .native)

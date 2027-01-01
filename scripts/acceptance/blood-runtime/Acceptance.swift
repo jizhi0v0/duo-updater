@@ -155,6 +155,28 @@ enum BloodRuntimeProbe {
         let wrongImpl = try sample("wrongImpl")
         precondition(wrongImpl.runtime == .native)
         precondition(docOnly.runtime == .native && conflict.runtime == nil)
+        // The signed scanner and the on-demand detector must resolve the same
+        // entry, with and without chained rebases and with both crates present.
+        for (kind, expected) in [
+            ("rust", AppRuntime.gpui), ("seam", .gpui), ("mixed", .egui), ("oldData", .egui),
+            ("docOnly", .native),
+            ("badAddress", .native), ("badLength", .native), ("badColumn", .native),
+            ("badLine", .native), ("duplicate", .native)
+        ] {
+            let candidate = try sample(kind)
+            let direct = AppRuntimeDetector.detect(
+                bundleAt: candidate.path, isiOSAppOnMac: false, infoPlist: ["CFBundleExecutable": "blood"])
+            precondition(candidate.runtime == expected && direct == expected, kind)
+        }
+        print("CASE rust-compiler-locations")
+        for (kind, expected) in [("standaloneNSH", AppRuntime.nsh), ("noAssertion", .native)] {
+            let candidate = try sample(kind)
+            precondition(!fm.fileExists(atPath: candidate.path.appendingPathComponent("Contents/Resources/nsh/app.json").path))
+            let direct = AppRuntimeDetector.detect(
+                bundleAt: candidate.path, isiOSAppOnMac: false, infoPlist: ["CFBundleExecutable": "blood"])
+            precondition(candidate.runtime == expected && direct == expected, kind)
+        }
+        print("CASE nsh-standalone")
         let custom = try sample("custom"), wry = try sample("wry")
         precondition(collision.runtime == .native && wry.runtime == .native && custom.runtime == .tauri)
         precondition(rust.runtime == .gpui && pure.runtime == .gpui && painter.runtime == .egui)

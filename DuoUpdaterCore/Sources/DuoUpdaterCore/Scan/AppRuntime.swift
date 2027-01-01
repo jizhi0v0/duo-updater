@@ -567,8 +567,8 @@ public enum AppRuntimeDetector {
         //
         // These paths only select candidates. Files carrying source listings or
         // example projects can have the very same strings. Confirm each with
-        // an independent implementation name in Rust's constant data, limiting
-        // this second search to the candidates in the current executable.
+        // an implementation name and multiple compiler location records
+        // pointing back to the same crate in this executable.
         if let executable, let matches = markers(executable) {
             // NSH, before GPUI because one of its two runners is a GPUI app.
             // `nsh package` copies a prebuilt runner in as the executable and puts
@@ -601,7 +601,9 @@ public enum AppRuntimeDetector {
                 return reading(.tauri)
             }
             let gpui = matches.contains(.gpui) && containsConstant(executable, .gpui)
+                && RustSourceLocations.confirm("gpui", at: executable)
             let egui = matches.contains(.egui) && containsConstant(executable, .egui)
+                && RustSourceLocations.confirm("egui", at: executable)
             if gpui && egui { return reading(nil) }
             if gpui { return reading(.gpui) }
             if egui { return reading(.egui) }
@@ -976,7 +978,7 @@ public enum AppRuntimeDetector {
         strings.withUnsafeBytes { containsCratePath($0, name, source: source) }
     }
 
-    private static func containsCratePath(
+    static func containsCratePath(
         _ raw: UnsafeRawBufferPointer, _ name: String, source: String = "", carried: Int = 0
     ) -> Bool {
         let needle = Array(name.utf8)

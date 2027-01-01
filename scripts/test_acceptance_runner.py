@@ -996,6 +996,58 @@ class Commands(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "No further"):
                 self.command("plan", *opts)
 
+    def test_sync_requires_advanced_base_and_identical_raw_changes(self):
+        old = dict(self.scope, head="a"*40, base="d"*40, round=5, attempt=9, approved=True, gaps=[])
+        tree = Mock()
+        tree.git.side_effect = lambda op, before, after: before
+        tree.raw.side_effect = [b"old blob", b"changed blob"]
+        with self.assertRaisesRegex(ValueError, "changes differ"):
+            local.sync_source(old, 6, self.scope, tree, [])
+        tree.git.side_effect = lambda *args: "other"
+        with self.assertRaisesRegex(ValueError, "advanced target"):
+            local.sync_source(old, 6, self.scope, tree, [])
+        for change in (dict(approved=False), dict(owner_sync=True), dict(intent="changed"),
+                       dict(target="other"), dict(base=self.scope["base"]), dict(pending=True)):
+            with self.assertRaisesRegex(ValueError, "prior independent"):
+                local.sync_source(dict(old, **change), 6, self.scope, tree, [])
+
+    def test_sync_checks_source_through_publication_and_keeps_history(self):
+        old = dict(self.scope, head="a"*40, base="d"*40)
+        with local.review_history(self.pr) as (directory, _):
+            path = directory / "round-5.json"
+            local.save_round(path, dict(old, round=5, attempt=9, approved=True, gaps=[]))
+        original = path.read_bytes()
+        status = dict(context=gate.context(self.pr, "review"), owner=1, state="success",
+                      description=gate.review_stamp(local.REPO, self.pr, old))
+        pending = dict(status, state="pending", id=9)
+        packet = self.work / "sync"
+        opts = ("--owner-sync", "--reason", "Check changed assertions", "--packet", str(packet))
+        with patch.object(local, "sync_source", return_value=old):
+            for change in (dict(owner=2), dict(state="failure"), dict(description="other")):
+                self.previous_status = {old["head"]: [dict(status, **change), pending]}
+                with self.assertRaisesRegex(ValueError, "matching independent"):
+                    self.command("plan", *opts)
+            self.previous_status = {old["head"]: [status, pending]}
+            self.command("plan", *opts)
+            with patch("sys.stdin.isatty", return_value=False), self.assertRaisesRegex(ValueError, "Owner confirmation"):
+                self.command("review", *opts)
+            self.assertFalse(self.status)
+            def decide(*args, **kwargs):
+                pending["id"] += 1
+                return dict(head=self.head, approved=True, analysis="Checked", gaps=[], notes=[],
+                            coverage=[dict(case="folders/add", observation="Visible row"),
+                                      dict(case="@release/folders", observation="Optimized build")])
+            answer = f"review {self.pr} {self.head} {gate.digest(packet.read_text())[:12]}"
+            with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", return_value=answer), \
+                    patch.object(local, "review", side_effect=decide), self.assertRaisesRegex(ValueError, "matching independent"):
+                self.command("review", *opts)
+        self.assertEqual(path.read_bytes(), original)
+        self.assertTrue(json.loads((directory / "round-6.json").read_bytes())["owner_sync"])
+        packet.unlink()
+        self.assertEqual([s["state"] for s in self.status], ["failure", "pending"])
+        with self.assertRaisesRegex(ValueError, "prior independent"):
+            self.command("plan", *opts)
+
     def test_inactive_or_stale_turn_refuses_before_build(self):
         file = local.REVIEW_STATE.parent / "flow" / "pilot.json"
         file.parent.mkdir()

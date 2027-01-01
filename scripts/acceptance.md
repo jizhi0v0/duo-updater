@@ -342,7 +342,15 @@ the new confirmation. Never delegate either confirmation.
 After a completed owner scope decision, the pilot accepts a matching
 `log --pr "$PR" code --round 4` or `--round 5` with the actual result and
 note for that comparison. This records independent code review only.
-There is no sixth round. All CI, code review and applicable machine evidence
+After an independent approval in rounds 3–5, if the target advances and
+the complete PR diff stays identical, the owner may request one fresh
+assessment with `--owner-sync --reason "$SCOPE" --packet "$work/sync"`
+on both plan and review. Keep the original history, target, title and intent.
+Inspect the entire new packet and personally enter the displayed confirmation.
+The supervisor checks the original approval and attempt again at publication.
+A decision consumes this option even on rejection. Log code against the
+matching round (up to 6). There is no additional repair round.
+All CI, code review and applicable machine evidence
 remain required for the current comparison.
 
 ### Measure the first twenty dual-machine PRs

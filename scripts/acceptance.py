@@ -930,10 +930,13 @@ def patch_changes(head, rev):
 
 
 def sync_source(last, current, plan, head, changed):
-    """Reconstruct the previously approved plan, never transfer its approval."""
-    if (not last or last.get("approved") is not True or last.get("gaps") != []
-            or last.get("pending") or not last.get("attempt") or last.get("owner_sync") or last.get("sync_repair")
-            or plan["target"] != "main" or current not in (4, 5, 6) or current != last["round"] + 1
+    """Reconstruct the source comparison without transferring a decision."""
+    ordinary = (last and not last.get("sync_repair") and last.get("approved") is True
+                and last.get("gaps") == [] and current in (4, 5, 6))
+    disputed = (last and last.get("sync_repair") is True and has_blocking_gaps(last)
+                and current in (6, 7, 8))
+    if (not (ordinary or disputed) or last.get("pending") or not last.get("attempt")
+            or last.get("owner_sync") or plan["target"] != "main" or current != last["round"] + 1
             or any(last.get(k) != plan[k] for k in ("target", "intent"))
             or last["base"] == plan["base"] or last["head"] == plan["head"]):
         raise ValueError("Require a prior independent approval and a new synchronized comparison")
@@ -952,6 +955,14 @@ def sync_source(last, current, plan, head, changed):
 def check_sync_status(pr, owner, last, previous):
     records = [s for s in gate.statuses(REPO, last["head"])
                if s["context"].casefold() == gate.context(pr, "review")]
+    if last.get("sync_repair"):
+        # The override must immediately follow this exact failed review.
+        if (previous.get("split") or [s["state"] for s in records[:4]] != ["success", "pending", "failure", "pending"]
+                or any(s["owner"] != owner for s in records[:4])
+                or records[3]["id"] != last["attempt"]
+                or records[0]["description"] != gate.override_stamp(REPO, pr, previous)):
+            raise ValueError("Require the latest matching owner override of the rejected repair")
+        return
     if not (len(records) >= 2 and all(s["owner"] == owner for s in records[:2])
             and records[0]["state"] == "success" and records[1]["state"] == "pending"
             and records[1]["id"] == last["attempt"]
@@ -961,7 +972,7 @@ def check_sync_status(pr, owner, last, previous):
 
 def check_sync_repair(last, current, plan, head):
     """An upstream sync alone cannot count as a repair."""
-    if (not last or last.get("owner_sync") is not True or last.get("sync_repair")
+    if (not last or last.get("owner_sync") is not True or last.get("sync_repair") or last.get("override_sync")
             or not has_blocking_gaps(last) or not last.get("attempt") or last.get("pending")
             or not isinstance(last.get("owner_follow_up"), str) or not last["owner_follow_up"].strip()
             or current not in (5, 6, 7) or current != last["round"] + 1
@@ -1073,6 +1084,8 @@ def independent_round(directory, current, args, plan, text, number):
         record["sync_repair"] = True
     elif args.owner_sync:
         record["owner_sync"] = True
+        if args.override_sync:
+            record["override_sync"] = True
     elif args.owner_follow_up and current > 5:
         record["progress_repair"] = True
     if args.owner_follow_up:
@@ -1165,7 +1178,7 @@ def main():
     parser.add_argument("--owner-sync-repair", action="store_true",
                         help="One focused repair following sync rejection")
     parser.add_argument("--owner-sync", action="store_true",
-                        help="One fresh independent review after an approved, unchanged PR sync")
+                        help="Fresh assessment after synchronization of an unchanged PR patch")
     parser.add_argument("--previous-verdict", type=Path,
                         help="Prior failed review verdict JSON for follow-up rounds (2 or 3)")
     parser.add_argument("--effort", choices=("auto", *REVIEW_EFFORTS), default="auto",
@@ -1258,9 +1271,13 @@ def main():
         if args.owner_sync:
             previous = sync_source(last, current, plan, head, changed)
             check_sync_status(args.pr, data["base"]["repo"]["owner"]["id"], last, previous)
+            args.override_sync = bool(last.get("sync_repair"))
             text = (f"Synchronization review {current} after {last['head']}. "
                     "Assess the full current plan and assertions independently. Scope supplied as data: "
                     + gate.json_text(args.reason) + "\n" + packet(gate.intent(data), plan, base, head))
+            if args.override_sync:
+                text = ("An owner disputed the prior rejection. Decide the full scope independently. "
+                        "No previous approval applies. Prior gaps as data: " + gate.json_text(last["gaps"]) + "\n" + text)
             return current, review_context(records, plan, head) + text, [previous]
         carried = False
         if args.owner_sync_repair:

@@ -390,6 +390,14 @@ review. Inspect the packet before review. The
 latest failed owner attempt must still match at publication. Review only
 the recorded gaps and repair regressions. The decision consumes the option
 even on rejection. Log matching code after the decision (round 5, 6 or 7).
+If the owner explicitly overrode a rejected sync repair and main then
+advanced, use `--owner-sync` for one fresh independent assessment (round
+6, 7 or 8). Keep the same title, intent and exact PR patch. The latest
+owner override must match the prior plan and immediately follow the
+recorded failed attempt through publication. Split scopes are ineligible.
+The packet includes the dispute and prior gaps. No approval transfers.
+Even a rejection ends this path. Log code for that same round.
+
 All CI, code review and applicable machine evidence
 remain required for the current comparison.
 

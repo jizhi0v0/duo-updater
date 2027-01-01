@@ -269,7 +269,8 @@ def record(key, row, args, now):
                     or not any(r["round"] == args.round and r.get("attempt")
                                and (args.round <= 5 or r.get("progress_repair") is True
                                     or (args.round <= 7 and r.get("sync_repair") is True)
-                                    or (args.round == 6 and r.get("owner_sync") is True))
+                                    or (r.get("owner_sync") is True and
+                                        (args.round == 6 or r.get("override_sync") is True)))
                                and isinstance(r.get("owner_follow_up"), str) and r["owner_follow_up"].strip()
                                and not r.get("pending") and type(r.get("approved")) is bool
                                and all(r.get(k) == rev[k] for k in ("head", "base", "target", "intent"))

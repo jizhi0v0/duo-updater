@@ -284,7 +284,10 @@ class Scheduling(unittest.TestCase):
     def test_code_log_can_join_a_sixth_round_repair(self):
         self.check_owner_logging(True)
 
-    def check_owner_logging(self, sixth_repair):
+    def test_code_log_can_join_a_disputed_sync(self):
+        self.check_owner_logging(False, disputed=True)
+
+    def check_owner_logging(self, sixth_repair, disputed=False):
         directory = flow.STATE / "scope-reviews" / flow.REPO / "1"
         directory.mkdir(parents=True)
         with flow.ledger() as rows:
@@ -306,7 +309,12 @@ class Scheduling(unittest.TestCase):
                             flow.main()
                         with flow.ledger() as rows:
                             self.assertFalse(any(e.get("round") == 7 for e in rows["1"]["events"]))
-                    if n == 8:
+                    if disputed and n >= 7:
+                        path.write_text(json.dumps(dict(record, override_sync=True)))
+                        with patch("sys.argv", argv), self.assertRaises(ValueError):
+                            flow.main()
+                        record.update(owner_sync=True, override_sync=True)
+                    elif n == 8:
                         path.write_text(json.dumps(dict(record, sync_repair=True)))
                         with patch("sys.argv", argv), self.assertRaises(ValueError):
                             flow.main()

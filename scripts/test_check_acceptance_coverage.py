@@ -2418,7 +2418,7 @@ class FollowUpReviewRounds(unittest.TestCase):
         refuse("must include")
         self.git("merge", "-q", "--no-edit", data["base"]["sha"])
         data["head"]["sha"] = self.git("rev-parse", "HEAD")
-        for change in (dict(owner_sync=False), dict(gaps=[]), dict(target="other"),
+        for change in (dict(owner_sync=False), dict(gaps=[], causes=[]), dict(target="other"),
                        dict(pending=True), dict(owner_follow_up=" ")):
             local.save_round(destination, dict(saved, **change))
             refuse("Interrupted|rejected synchronization")
@@ -2557,7 +2557,8 @@ class FollowUpReviewRounds(unittest.TestCase):
                 if dispute == "supersede":
                     prior.insert(0, dict(pending, id=55))
                 return dict(verdict, head=synced, approved=dispute != "reject",
-                            gaps=gaps if dispute == "reject" else [])
+                            gaps=gaps if dispute == "reject" else [],
+                            causes=[dict(key="dispute-check", kind="proof")] if dispute == "reject" else [])
 
             with patch.object(local, "review", side_effect=reassess) as reviewer:
                 if dispute == "approve":

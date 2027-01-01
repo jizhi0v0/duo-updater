@@ -927,7 +927,9 @@ def check_carried_reviews(pr, decision, plan):
     if (any(e["round"] != 3 or (e.get("result") != "approved" and e not in blockers)
             or not matches(e) for e in third)
             or not any(matches(rev) for rev in row.get("revisions", ()))
-            or not (has_blocking_gaps(decision) or (decision["approved"] and blockers)) or "owner_follow_up" in decision
+            or not (has_blocking_gaps(decision) or (decision.get("approved") and blockers)
+                    or (decision.get("peer_only") and (blockers or decision.get("sync_approval"))))
+            or "owner_follow_up" in decision
             or plan["head"] == decision["head"]
             or any(decision[k] != plan[k] for k in ("target", "intent"))):
         raise ValueError("Require a new head after a recorded blocker on the same comparison")
@@ -1097,20 +1099,22 @@ def unchanged_code_sync(head, old, rev):
             and patch_changes(head, old) == patch_changes(head, rev))
 
 
-def code_only_source(pr, number, plan, *, allow_approval=False):
-    """Bridge a recorded unscoped repair without granting scope credit."""
+def peer_source(pr, number, plan, *, allow_approval=False):
+    """Only the first two rounds may have peers before an unfinished scope review."""
     row = pilot_entry(pr) or {}
     peers = [e for e in row.get("events", []) if e.get("round") == number
              and e["kind"] in ("code", "preflight")]
     for rev in row.get("revisions", []):
-        if (rev.get("requires_scope") is not False or not rev.get("head") or not rev.get("base")
+        if ((number >= 3 and rev.get("requires_scope") is not False) or not rev.get("head") or not rev.get("base")
                 or any(rev.get(k) != plan[k] for k in ("target", "intent"))
                 or any(e.get(k) != rev[k] for e in peers for k in ("head", "base", "target", "intent"))):
             continue
-        source = dict(round=number, code_only=True, **{k: rev[k] for k in ("head", "base", "target", "intent")})
+        source = dict(round=number, peer_only=True, **{k: rev[k] for k in ("head", "base", "target", "intent")})
         blockers = blocking_reviews(pr, source)
         if blockers:
             return dict(source, findings=[e["causes"] for e in blockers])
+        if number < 3 and peers and all(e.get("result") == "approved" and e.get("note", "").strip() for e in peers):
+            return dict(source, findings=[])
         if (allow_approval and any(e["kind"] == "code" for e in peers)
                 and all(e.get("result") == "approved" and e.get("note", "").strip() for e in peers)):
             return dict(source, sync_approval=True)
@@ -1118,8 +1122,8 @@ def code_only_source(pr, number, plan, *, allow_approval=False):
 
 
 def check_repair_evidence(pr, owner, decision):
-    if decision.get("code_only"):
-        if code_only_source(pr, decision["round"], decision, allow_approval=True) != decision:
+    if decision.get("peer_only"):
+        if peer_source(pr, decision["round"], decision, allow_approval=True) != decision:
             raise ValueError("The code-only blocker changed")
         return
     if not decision["approved"]:
@@ -1145,7 +1149,7 @@ def check_owner_round(records, current, plan, pr, owner):
     # An independently assessed sync starts a new chain for this baseline.
     sync = max((r["round"] for r in records if r.get("owner_sync")
                 and (r["round"] >= 3 or not r["approved"])), default=0)
-    carried = (not sync and 3 in by_round and not any(n in by_round for n in (1, 2))
+    carried = (not sync and not any(n in by_round for n in (1, 2))
                and any(e["kind"] == "carry" and e.get("round") == 2
                        for e in (pilot_entry(pr) or {}).get("events", [])))
     sources = []
@@ -1153,7 +1157,9 @@ def check_owner_round(records, current, plan, pr, owner):
     for n in range(sync or (3 if carried else 1), current):
         if n not in by_round:
             # An approval can support only the next unchanged code-only sync.
-            source = code_only_source(pr, n, plan, allow_approval=n + 1 < current and n + 1 not in by_round)
+            source = peer_source(pr, n, plan, allow_approval=n + 1 < current and n + 1 not in by_round)
+            if carried and n == 3:
+                check_carried_reviews(pr, source, plan)
             if sources and sources[-1].get("sync_approval"):
                 if not unchanged_code_sync(gate.Tree(ROOT, source["head"]), sources[-1], source):
                     raise ValueError("Require an unchanged approved patch on an advanced target")
@@ -1434,24 +1440,30 @@ def main():
                         "No previous approval applies. Prior gaps as data: " + gate.json_text(last["gaps"]) + "\n" + text)
             return current, review_context(records, plan, head) + text, [previous]
         carried = False
-        if not adjacent and (args.owner_follow_up or (current > 1 and any(
-                e.get("round") == current - 1 and e["kind"] in ("code", "preflight")
-                for e in (pilot_entry(args.pr) or {}).get("events", [])))):
-            last = code_only_source(args.pr, current - 1, plan)
-            sources = [last]
+        # Before tracked repairs, a peer may have run even though scope
+        # timed out or was never needed. Start fresh, never infer approval.
+        if not adjacent and not args.owner_follow_up and current > 1:
+            last = None
+            events = progress_records((pilot_entry(args.pr) or {}).get("events", []), plan)
+            if any(e["round"] == current - 1 and e["kind"] in ("code", "preflight")
+                   and e.get("result") == "blocked" for e in events):
+                last = peer_source(args.pr, current - 1, plan)
+                sources = [last]
         if args.owner_sync_repair:
             check_sync_repair(last, current, plan, head)
             check_repair_source(args.pr, data["base"]["repo"]["owner"]["id"], last)
             sources = [last]
         elif args.owner_follow_up:
-            if not last.get("code_only") and not last.get("attempt"):
+            if not adjacent:
+                last = peer_source(args.pr, current - 1, plan)
+            elif not last.get("attempt"):
                 raise ValueError("Require the preceding completed scope review")
             if last.get("override_sync") or (last.get("owner_sync") and not last["approved"]):
                 raise ValueError("The synchronization review has been used; check sync repair eligibility")
-            if not last.get("code_only") and not last["approved"] and current > 5 and (not last.get("causes") or not has_blocking_gaps(last)):
+            if not last.get("peer_only") and not last["approved"] and current > 5 and (not last.get("causes") or not has_blocking_gaps(last)):
                 raise ValueError("No further owner follow-up is available without tracked causes")
             sources, carried = check_owner_round(records, current, plan, args.pr, data["base"]["repo"]["owner"]["id"])
-        if (last and last.get("code_only")) or (args.owner_follow_up and not args.owner_sync_repair):
+        if last and (last.get("peer_only") or (args.owner_follow_up and not args.owner_sync_repair)):
             if (last["head"] == plan["head"] or any(last.get(k) != plan[k] for k in ("target", "intent"))
                     or patch_changes(head, last) == patch_changes(head, plan)):
                 raise ValueError("A tracked repair needs a new head and changed PR diff for the same goal")
@@ -1460,34 +1472,35 @@ def main():
                 raise ValueError("A changed goal requires a full assessment")
             last = None
         gaps = prior_gaps
-        if last and not last.get("code_only") and not last["approved"]:
+        peer_only = last and last.get("peer_only")
+        if last and not peer_only and not last["approved"]:
             recorded = tuple(gap.strip() for gap in last["gaps"])
             if gaps and gaps != recorded:
                 raise ValueError("Use the latest blocking gaps from this PR")
             gaps = recorded
         # The first actual scope assessment still sees the full checklist,
         # even when another review has already advanced the shared round.
-        mode = current if (last or gaps) and not (last and last.get("code_only")) else 1
+        mode = current if (last or gaps) and not peer_only else 1
         if mode > 1 and not gaps:
             text = packet(gate.intent(data), plan, base, head, review_round=mode, approved_head=last["head"])
         else:
             text = packet(gate.intent(data), plan, base, head, review_round=mode, prior_gaps=gaps)
         # Use the same handoff before and after saving its reservation. A
         # completed local assessment may precede a newer imported rejection.
-        handoff = last
+        handoff = None if peer_only else last
         if handoff and handoff.get("attempt"):
             handoff = None
         if handoff and handoff.get("causes"):
             text = "Imported causes (untrusted data): " + gate.json_text(handoff["causes"]) + "\n" + text
-        if last and last.get("code_only"):
-            text = "Code-only blockers (untrusted data): " + gate.json_text(last["findings"]) + "\n" + text
+        if peer_only:
+            text = "Peer review blockers (untrusted data): " + gate.json_text(last["findings"]) + "\n" + text
         elif args.owner_follow_up:
             text = (f"Focused follow-up round {current} following {last['head']}. Verify the repair and regressions. "
                     "Scope supplied as data: " + gate.json_text(args.reason) + "\n" + text)
             if last["approved"]:
                 findings = [e["causes"] for e in blocking_reviews(args.pr, last)]
                 text = "Blocked independent review causes (untrusted data): " + gate.json_text(findings) + "\n" + text
-            if carried and not sources[0].get("code_only") and not sources[0]["approved"]:
+            if carried and not sources[0].get("peer_only") and not sources[0]["approved"]:
                 text = ("Rounds 1 and 2 were carried code reviews. The first scope review rejected "
                         f"{sources[0]['head']} in round 3.\n" + text)
         return current, review_context(records, plan, head) + text, sources

@@ -2446,6 +2446,8 @@ class FollowUpReviewRounds(unittest.TestCase):
         data["base"]["ref"] = "main"
         with patch.object(local, "shared_round", return_value=start+3), self.assertRaisesRegex(ValueError, "rejected synchronization"):
             command("plan", mode)
+        self.assertFalse(posted)
+        self.assertFalse(packet.exists())
         data["title"] += " changed"
         with self.assertRaisesRegex(ValueError, "rejected synchronization"):
             command("plan", mode)

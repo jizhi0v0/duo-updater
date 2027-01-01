@@ -260,10 +260,14 @@ def record(key, row, args, now):
             # Reconstruct the same handoff position as the runner. The next
             # comparison can already have a peer review before scope starts.
             last_scope = max((r["round"] for r in info["scope"]), default=0)
-            if (args.kind != "diagnosis" or not args.round or args.round <= last_scope
-                    or args.round > info["used"] + 1 or args.round + 1 < acceptance.shared_round(key, rev, row=row)):
+            current_peer = any(r["round"] == args.round and r.get("kind") in ("code", "preflight")
+                               and r["head"] == rev["head"] and r["base"] == rev["base"] for r in records)
+            imported_round = (args.round or 0) - int(current_peer)
+            if (args.kind != "diagnosis" or imported_round <= last_scope
+                    or imported_round > info["used"] + 1
+                    or imported_round + 1 < acceptance.shared_round(key, rev, row=row)):
                 raise ValueError("Use the next imported verdict for diagnosis only")
-            records.append(dict(acceptance.load_prior_decision(previous, rev), round=args.round))
+            records.append(dict(acceptance.load_prior_decision(previous, rev), round=imported_round))
         if args.kind == "diagnosis" and args.round:
             records = [r for r in records if r["round"] <= args.round]
         latest, repeated, disputes = acceptance.stalled_keys(records)

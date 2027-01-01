@@ -2194,6 +2194,130 @@ class FollowUpReviewRounds(unittest.TestCase):
             self.assertFalse(local.same_inputs(after, ci.sha), name)
             ci = after
 
+    def test_sync_approval(self):
+        self.sync_comparison(True)
+
+    def test_sync_rejection(self):
+        self.sync_comparison(False)
+
+    def sync_comparison(self, approve):
+        path = "App/Sources/Demo.swift"
+        self.write(path, "v2")
+        guide = "docs/demo.md"
+        self.write(guide, "approved guide")
+        first = self.plan()
+        data = dict(state="open", title="Demo", body="## Intent\nCheck demo.",
+                    base=dict(ref="main", sha=self.base, repo={"owner": {"id": 1}}),
+                    head={"sha": first["head"]})
+        first.update(gate.revision(data))
+        directory = local.REVIEW_STATE / local.REPO / str(PR)
+        directory.mkdir(parents=True)
+        source = directory / "round-3.json"
+        record = dict(first, round=3, attempt=9, approved=True, gaps=[])
+        local.save_round(source, record)
+        original = source.read_bytes()
+        success = dict(context=gate.context(PR, "review"), owner=1, state="success",
+                       description=gate.review_stamp(local.REPO, PR, first))
+        pending = dict(success, state="pending", id=9)
+        prior = [success, pending]
+        posted = []
+        packet = self.root / ".git/sync"
+        self.git("switch", "-q", "--detach", self.base)
+        self.write("scripts/acceptance/demo/build.sh", "swiftc -O -whole-module-optimization")
+        data["base"]["sha"] = self.commit()
+        self.write(guide, "approved guide")
+        self.write(path, "v3")
+        data["head"]["sha"] = self.commit()
+
+        def post(pr, sha, stage, state, description):
+            self.assertEqual((pr, sha, stage), (PR, data["head"]["sha"], "review"))
+            posted.insert(0, dict(id=len(posted)+1, owner=1, context=gate.context(PR, stage),
+                                  state=state, description=description))
+            return posted[0]["id"]
+
+        def command(action, mode="--owner-sync"):
+            with patch("sys.argv", ["acceptance", action, "--pr", str(PR), "--packet", str(packet),
+                                    mode, "--reason", "Check updated assertions"]), patch("builtins.print"), \
+                    patch.object(local, "ROOT", self.root), patch.object(local, "GIT", ["git", "-C", self.root]), \
+                    patch.object(gate, "request", return_value=(data, [path, guide])), \
+                    patch.object(gate, "statuses", side_effect=lambda _, sha: prior if sha == first["head"] else posted), \
+                    patch.object(gate, "gh", side_effect=lambda key, *_: "1" if key == "user" else json.dumps(data)), \
+                    patch.object(local, "publish", side_effect=post):
+                local.main()
+
+        with self.assertRaisesRegex(ValueError, "changes differ"):
+            command("plan")
+        self.git("switch", "-q", "--detach", first["head"])
+        self.write("other", "not synchronized")
+        data["head"]["sha"] = self.commit()
+        with self.assertRaisesRegex(ValueError, "advanced target"):
+            command("plan")
+        self.git("switch", "-q", "--detach", data["base"]["sha"])
+        self.write(path, "v2")
+        self.write(guide, "different guide")
+        data["head"]["sha"] = self.commit()
+        with patch.object(local, "review") as reviewer, self.assertRaisesRegex(ValueError, "changes differ"):
+            command("plan")
+        reviewer.assert_not_called()
+        self.assertFalse(posted)
+        self.assertFalse((directory / "round-4.json").exists())
+        self.write(guide, "approved guide")
+        data["head"]["sha"] = self.commit()
+        for change in (dict(owner=2), dict(state="failure"), dict(id=12)):
+            prior[1] = dict(pending, **change)
+            with self.assertRaisesRegex(ValueError, "matching independent"):
+                command("plan")
+        prior[1] = pending
+        with patch.object(local, "shared_round", return_value=5), self.assertRaisesRegex(ValueError, "prior independent"):
+            command("plan")
+        source.rename(directory / "round-2.json")
+        local.save_round(directory / "round-2.json", dict(record, round=2))
+        with self.assertRaisesRegex(ValueError, "prior independent"):
+            command("plan")
+        source.write_bytes(original)
+        command("plan")
+        text = packet.read_text()
+        self.assertIn("swiftc -O -whole-module-optimization", text)
+        self.assertIn("+v2", text)
+        answer = f"review {PR} {data['head']['sha']} {gate.digest(text)[:12]}"
+
+        def supersede(prompt):
+            pending["id"] += 1
+            return answer
+
+        with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", side_effect=supersede), \
+                patch.object(local, "review") as reviewer, self.assertRaisesRegex(ValueError, "matching independent"):
+            command("review")
+        reviewer.assert_not_called()
+        self.assertFalse(posted)
+        destination = directory / "round-4.json"
+        self.assertFalse(destination.exists())
+        pending["id"] = 9
+        gaps = [] if approve else ["[P1] Missing observation"]
+        verdict = dict(head=data["head"]["sha"], approved=approve, analysis="Checked", gaps=gaps, notes=[],
+                       coverage=[dict(case="demo/ok", observation="Visible demo"),
+                                 dict(case="@release/demo", observation="swiftc -O")])
+        with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", return_value=answer), \
+                patch.object(local, "review", return_value=verdict) as reviewer:
+            if approve:
+                command("review")
+                current = dict(first, **gate.revision(data))
+                self.assertEqual(posted[0]["description"], gate.review_stamp(local.REPO, PR, current))
+            else:
+                with self.assertRaisesRegex(ValueError, "did not approve"):
+                    command("review")
+        reviewer.assert_called_once()
+        self.assertEqual(reviewer.call_args.args[1], text)
+        self.assertEqual([s["state"] for s in posted], ["success" if approve else "failure", "pending"])
+        saved = json.loads(destination.read_bytes())
+        self.assertEqual((saved["owner_sync"], saved["approved"], saved["gaps"]), (True, approve, gaps))
+        self.assertEqual(source.read_bytes(), original)
+        packet.unlink()
+        for mode in ("--owner-sync", "--owner-follow-up"):
+            with self.assertRaisesRegex(ValueError, "prior independent|has been used"):
+                command("plan", mode)
+        self.assertEqual(len(posted), 2)
+
     def test_rebase_reuses_only_matching_material_and_verified_observations(self):
         path = "App/Sources/Demo.swift"
         self.write(path, "v2\n")

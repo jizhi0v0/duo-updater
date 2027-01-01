@@ -24,7 +24,7 @@ struct MachO {
     }
 
     static func image(_ commands: [Command], cpuType: UInt32 = 0x0100_000c,
-                      importing symbol: String? = nil, ordinal: Int? = nil) -> Data {
+                      importing symbol: String? = nil, ordinal: Int? = nil, exporting: [String] = []) -> Data {
         var body = Data()
         for command in commands {
             switch command {
@@ -58,9 +58,18 @@ struct MachO {
             body.le(2, 24, offset, 1, offset + 16, UInt32(strings.count))
             payload.le(1, UInt32(index) << 24 | 1, 0, 0)
             payload.append(strings)
+        } else if !exporting.isEmpty {
+            let offset = UInt32(32 + body.count + 24)
+            var strings = Data([0])
+            for name in exporting {
+                payload.le(UInt32(strings.count), 0x010f, 1, 0)
+                strings.append(contentsOf: (name + "\0").utf8)
+            }
+            body.le(2, 24, offset, UInt32(exporting.count), offset + UInt32(payload.count), UInt32(strings.count))
+            payload.append(strings)
         }
         var header = Data()
-        header.le(0xfeed_facf, cpuType, 0, 2, UInt32(commands.count + (symbol == nil ? 0 : 1)), UInt32(body.count), 0, 0)
+        header.le(0xfeed_facf, cpuType, 0, 2, UInt32(commands.count + (payload.isEmpty ? 0 : 1)), UInt32(body.count), 0, 0)
         return header + body + payload
     }
 

@@ -154,6 +154,44 @@ enum DesktopProbe {
         }
         print("CASE desktop-dynamic-ownership")
 
+        let noisyChrome = home.appendingPathComponent("NoisyChrome.app")
+        try install(noisyChrome, "ChromeMain", engine: "Browser Framework")
+        try entry(noisyChrome, "NoisyChrome")
+        engine(noisyChrome, .chromium, "152.0.7977.65")
+        precondition(version(.electron, noisyChrome) == nil)
+        try entry(renamed, "NoisyElectron")
+        engine(renamed, .electron, "41.4.1")
+        precondition(version(.chromium, renamed) == nil)
+
+        // The host mentions Electron and ships a valid JS package, but
+        // the plugin at its dynamic path defines only ShowNotes.
+        let notes = home.appendingPathComponent("Notes.app")
+        try install(notes, "Notes", engine: "Renamed")
+        try put(notes, "Frameworks/Renamed.framework/Renamed", Data(contentsOf: images.appendingPathComponent("Notes.dylib")))
+        engine(notes, .electron, nil)
+        precondition(version(.chromium, notes) == nil)
+        try entry(notes, "DYNAMIC")
+        engine(notes, .electron, nil)
+        try put(notes, "Frameworks/Renamed.framework/Renamed", Data(contentsOf: images.appendingPathComponent("Renamed.dylib")))
+        engine(notes, .electron, "41.4.1")
+        print("CASE desktop-dynamic-definition")
+
+        let split = home.appendingPathComponent("Split.app")
+        let cef = "Chromium Embedded Framework"
+        try install(split, "ChromeMain", engine: cef)
+        let alternate = "PrivateFrameworks/\(cef).framework/"
+        try put(split, alternate + cef, Data(contentsOf: images.appendingPathComponent("PrivateCef.dylib")))
+        for file in ["icudtl.dat", "resources.pak"] {
+            try put(split, alternate + "Resources/" + file, Data([1]))
+        }
+        try entry(split, "PrivateCef")
+        engine(split, .chromium, "153.0.8000.10")
+        try entry(split, "CefSplit")
+        engine(split, .chromium, "152.0.7977.65")
+        try entry(split, "AmbiguousCef")
+        engine(split, .chromium, nil)
+        print("CASE desktop-dynamic-ambiguity")
+
         let browser = home.appendingPathComponent("Browser.app")
         try install(browser, "ChromeMain", engine: "Browser Framework")
         precondition(scan(browser).runtime == .chromium && version(.chromium, browser) == "152.0.7977.65")
@@ -264,6 +302,25 @@ enum DesktopProbe {
         precondition(scan(nsh.path).runtime == .native && !BloodAcceptance.hasNSHFeed(scan(nsh.path)))
         try put(nsh.path, "MacOS/blood", original)
         precondition(BloodAcceptance.hasNSHFeed(scan(nsh.path)))
+        try fm.removeItem(at: goHost.appendingPathComponent("Contents/Resources/app.asar"))
+        let goOptional = goHost.appendingPathComponent("Contents/MacOS/Optional.app")
+        precondition(scan(reverse).runtime == .native && scan(child).runtime == .electron)
+        for (target, allowed) in [(reverse, true), (child, false)] {
+            try fm.createSymbolicLink(at: goOptional, withDestinationURL: target)
+            try fm.createSymbolicLink(at: optional, withDestinationURL: target)
+            let goRow = scan(goHost)
+            let nshRow = scan(nsh.path)
+            precondition(goRow.runtime == .mygo && version(.mygo, goHost) == "0.11.1")
+            precondition(goRow.myGoUpdate == (allowed ? myGo.myGoUpdate : nil))
+            precondition(nshRow.runtime == .nsh && BloodAcceptance.hasNSHFeed(nshRow) == allowed)
+            precondition(goRow.electronUpdate == nil && nshRow.electronUpdate == nil)
+            precondition(version(.electron, goHost) == nil && version(.electron, nsh.path) == nil)
+            precondition(BloodAcceptance.hasNSHFeed(eligible) == allowed)
+            precondition(!BloodAcceptance.hasNSHFeed(runner))
+            try fm.removeItem(at: goOptional)
+            try fm.removeItem(at: optional)
+            precondition(BloodAcceptance.hasNSHFeed(nshRow) == allowed)
+        }
         print("CASE desktop-updater-eligibility")
 
         try await DesktopLiveProbe.detail(desktop: desktop, host: host, reset: {

@@ -58,6 +58,16 @@ done
 for mode in GoHost DYNAMIC ChromeReference CefReference ChromeLoader CefLoader CefWrong CefSplit; do
     "${launcher[@]}" "-D$mode" -o "$stage/desktop/$mode"
 done
+"${compiler[@]}" -dynamiclib -DNOTES_PLUGIN -install_name @rpath/Renamed.framework/Renamed \
+    "$desktop" -o "$stage/desktop/Notes.dylib"
+"${launcher[@]}" -DNOTES_LOADER -o "$stage/desktop/Notes"
+"${launcher[@]}" -DChromeLoader -DNOISY -o "$stage/desktop/NoisyChrome"
+"${launcher[@]}" -DDYNAMIC -DNOISY -o "$stage/desktop/NoisyElectron"
+"${launcher[@]}" -DCefSplit -DPRIVATE_CEF -o "$stage/desktop/PrivateCef"
+"${launcher[@]}" -DCefSplit -DAMBIGUOUS_CEF -o "$stage/desktop/AmbiguousCef"
+"${compiler[@]}" -dynamiclib -DENGINE '-DVERSION="41.4.1"' '-DCHROME_VERSION="153.0.8000.10"' \
+    -install_name "@rpath/Chromium Embedded Framework.framework/Chromium Embedded Framework" \
+    "$desktop" -o "$stage/desktop/PrivateCef.dylib"
 /usr/bin/tar -czf "$stage/Fixtures/desktop.tgz" -C "$stage/desktop" .
 
 cat > "$stage/project.yml" <<'YAML'

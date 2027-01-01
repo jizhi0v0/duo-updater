@@ -67,6 +67,27 @@ struct NSHUpdateSourceTests {
         #expect(NSHUpdateSource.Config.read(installed)?.feed != nil)
     }
 
+    @Test func linkedChildChangesRecheckTheNSHFeedWithoutPromotingAStaleRow() throws {
+        let fm = FileManager.default
+        defer { try? fm.removeItem(at: root) }
+        let child = root.appendingPathComponent("Contents/MacOS/Optional.app")
+        let other = root.appendingPathComponent("Other.app")
+        try DesktopFixture.plist(["CFBundleExecutable": "Stub"], in: other)
+        try DesktopFixture.write(MachO.image([.loadDylib(DesktopFixture.appKit)]), in: other, at: "MacOS/Stub")
+        try fm.createDirectory(at: child.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try fm.createSymbolicLink(at: child, withDestinationURL: other)
+        let installed = try app(["github": "org/demo"])
+        #expect(installed.nshUpdateEligible)
+        #expect(NSHUpdateSource.Config.read(installed)?.feed != nil)
+        try DesktopFixture.electron(in: other)
+        let excluded = try app(["github": "org/demo"])
+        #expect(!excluded.nshUpdateEligible)
+        #expect(NSHUpdateSource.Config.read(installed) == nil)
+        try fm.removeItem(at: child)
+        #expect(NSHUpdateSource.Config.read(installed)?.feed != nil)
+        #expect(NSHUpdateSource.Config.read(excluded) == nil)
+    }
+
     @Test func losingTheCompetingPackageCannotAuthorizeAnOldRow() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let marker = "Resources/app-update.yml"

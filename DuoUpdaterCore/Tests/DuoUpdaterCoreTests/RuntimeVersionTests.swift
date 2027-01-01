@@ -552,7 +552,7 @@ func aBinaryThatCannotBeReadThroughIsNotRememberedAsProofOfAbsence() throws {
     let path = "\(name)/Versions/A/Electron Framework"
     let privateRoot = "@loader_path/../PrivateFrameworks"
     let standardRoot = "@executable_path/../Frameworks"
-    let binary = MachO.image([.loadDylib("/usr/lib/libSystem.B.dylib")])
+    let binary = MachO.image([.loadDylib("/usr/lib/libSystem.B.dylib")], exporting: ["_ElectronMain"])
     for (root, version) in [("Frameworks", "41.4.1"), ("PrivateFrameworks", "42.1.2")] {
         try DesktopFixture.write(binary, in: b.bundle, at: "\(root)/\(path)")
         try DesktopFixture.plist(["CFBundleIdentifier": "com.github.Electron.framework", "CFBundleVersion": version],
@@ -582,7 +582,7 @@ func aBinaryThatCannotBeReadThroughIsNotRememberedAsProofOfAbsence() throws {
     let framework = "Frameworks/Acme Framework.framework"
     let version = "152.0.7977.65"
     let root = "\(framework)/Versions/\(version)"
-    let binary = MachO.image([.loadDylib("/usr/lib/libSystem.B.dylib")])
+    let binary = MachO.image([.loadDylib("/usr/lib/libSystem.B.dylib")], exporting: ["_ChromeMain"])
     try DesktopFixture.write(binary + Data("ua Chrome/152.0.7977.65 Safari/537.36".utf8),
                              in: b.bundle, at: root + "/Acme Framework")
     for file in ["icudtl.dat", "resources.pak"] {

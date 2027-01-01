@@ -34,6 +34,8 @@
     "desktop-archive-entry",
     "desktop-external-entry",
     "desktop-dynamic-ownership",
+    "desktop-dynamic-ambiguity",
+    "desktop-dynamic-definition",
     "desktop-engine-resources",
     "desktop-chromium",
     "desktop-embedded",

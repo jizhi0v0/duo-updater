@@ -497,6 +497,26 @@ private let otherGoApp = GoBuildInfo.parse(goVersion: "go1.26.0", modinfo: """
         goBuildInfo: { _ in myGoApp }) == .electron)
 }
 
+@Test func aLinkedChildCanOnlyVetoTheMyGoFeedWithACompetingPackage() throws {
+    let scratch = try Scratch(); defer { scratch.cleanUp() }
+    let bundle = try scratch.app(image(buildInfo: section()))
+    let child = bundle.appendingPathComponent("Contents/MacOS/Optional.app")
+    let other = try scratch.app(MachO.image([.loadDylib(appKit)]))
+    let fm = FileManager.default
+    let scanner = AppScanner(locations: [], testflight: TestFlightInventory(macRows: []))
+    #expect(scanner.readApp(at: other)?.runtime == .native)
+    try fm.copyItem(at: other, to: child)
+    #expect(AppRuntimeDetector.permitsBundledFeed(at: bundle))
+    try fm.removeItem(at: child)
+    try fm.createSymbolicLink(at: child, withDestinationURL: other)
+    #expect(AppRuntimeDetector.permitsBundledFeed(at: bundle))
+    try DesktopFixture.electron(in: other, executable: "demo")
+    #expect(scanner.readApp(at: other)?.runtime == .electron)
+    #expect(!AppRuntimeDetector.permitsBundledFeed(at: bundle))
+    #expect(scanner.readApp(at: bundle)?.runtime == .mygo)
+    #expect(RuntimeVersion.read(.mygo, bundleAt: bundle, scanningBinaries: false) == "0.2.14")
+}
+
 /// An unreadable executable ends the enquiry before any binary-read rule, this
 /// one included — the detector's long-standing fail-closed point.
 @Test func anUnreadableExecutableIsNotMyGo() throws {

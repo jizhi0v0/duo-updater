@@ -690,8 +690,9 @@ public enum AppRuntimeDetector {
         }
         guard children.count == 1, let name = children.first else { return true }
         let child = macOS.appendingPathComponent(name).appendingPathComponent("Contents")
-        guard DesktopBundle.contains(child.deletingLastPathComponent(), in: contents),
-              DesktopBundle.contains(child, in: child.deletingLastPathComponent()) else { return false }
+        // The old wrapper check followed links for this veto. A linked
+        // native app is harmless, while a linked Electron package still
+        // excludes the feed. Neither child supplies the host's identity.
         let inner = try? fm.contentsOfDirectory(atPath: child.appendingPathComponent("Frameworks").path)
         return !competingPackage(child, inner ?? [])
     }

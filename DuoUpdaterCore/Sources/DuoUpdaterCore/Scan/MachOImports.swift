@@ -14,7 +14,7 @@ import Foundation
 /// used rather than `Data(contentsOf:.mappedIfSafe)` on purpose — "ifSafe" is
 /// allowed to fall back to reading the whole file, and app executables here run to
 /// hundreds of megabytes (Warp is 795 MB, Zed 403 MB). Two bounded reads cost the
-/// same for those as for a 200 KB launcher. Only explicit import queries
+/// same for those as for a 200 KB launcher. Only explicit symbol queries
 /// read the separate symbol and string tables.
 ///
 /// Anything unexpected — a big-endian image, a truncated header, a load-command
@@ -126,28 +126,47 @@ public enum MachOImports {
         /// A matching name in a string, local definition or sibling library is
         /// not an import from the selected framework.
         func imports(at url: URL, matching names: Set<String>) -> [String: Set<String>] {
-            guard let symbols, let file = try? FileHandle(forReadingFrom: url) else { return [:] }
+            guard let symbols else { return [:] }
+            var result: [String: Set<String>] = [:]
+            // N_UNDF | N_EXT
+            forEachSymbol(at: url, matching: names, type: 1) { name, ordinal in
+                guard ordinal > 0, ordinal <= symbols.libraries.count, ordinal < 0xfe else { return }
+                result[name, default: []].insert(symbols.libraries[ordinal - 1])
+            }
+            return result
+        }
+
+        /// A dlsym name in the launcher has no library ordinal. Require the
+        /// target itself to define the corresponding public symbol. A string,
+        /// another import or a private definition cannot establish this.
+        func definitions(at url: URL, matching names: Set<String>) -> Set<String> {
+            var result = Set<String>()
+            // N_SECT | N_EXT
+            forEachSymbol(at: url, matching: names, type: 0x0f) { name, _ in result.insert(name) }
+            return result
+        }
+
+        private func forEachSymbol(
+            at url: URL, matching names: Set<String>, type: UInt8, visit: (String, Int) -> Void
+        ) {
+            guard let symbols, let file = try? FileHandle(forReadingFrom: url) else { return }
             defer { try? file.close() }
             let entries = symbols.entries, strings = symbols.strings
             guard entries.size > 0, entries.size <= 8 << 20, strings.size > 0, strings.size <= 16 << 20,
                   let table = read(file, at: entries.offset, count: Int(entries.size)),
                   table.count == entries.size,
                   let data = read(file, at: strings.offset, count: Int(strings.size)),
-                  data.count == strings.size else { return [:] }
-            var result: [String: Set<String>] = [:]
+                  data.count == strings.size else { return }
             let limit = (names.map { $0.utf8.count }.max() ?? 0) + 1
             for offset in stride(from: 0, to: table.count, by: 16) {
                 // nlist_64: n_strx, n_type, n_sect, n_desc, n_value.
-                guard table[offset + 4] == 1, table[offset + 5] == 0,
+                guard table[offset + 4] == type, (table[offset + 5] == 0) == (type == 1),
                       let index = table.u32(at: offset), index > 0, index < data.count else { continue }
-                let ordinal = Int(table[offset + 7])
-                guard ordinal > 0, ordinal <= symbols.libraries.count, ordinal < 0xfe,
-                      let name = data.cString(from: Int(index), upTo: min(data.count, Int(index) + limit)),
+                guard let name = data.cString(from: Int(index), upTo: min(data.count, Int(index) + limit)),
                       names.contains(name), Int(index) + name.utf8.count < data.count,
                       data[Int(index) + name.utf8.count] == 0 else { continue }
-                result[name, default: []].insert(symbols.libraries[ordinal - 1])
+                visit(name, Int(table[offset + 7]))
             }
-            return result
         }
 
         /// The section named `name` in segment `segment`, if the image has one.

@@ -20,7 +20,9 @@ enum DesktopFixture {
         let path = "\(stem).framework/\(stem)"
         try write(MachO.image(commands + [.rpath("@executable_path/../Frameworks"), .loadDylib("@rpath/\(path)")],
                               importing: symbol), in: bundle, at: "MacOS/\(executable)")
-        try write(MachO.image([.loadDylib("/usr/lib/libSystem.B.dylib")]), in: bundle, at: "Frameworks/\(path)")
+        let entries = stem == "Chromium Embedded Framework" ? [symbol, "_cef_initialize"] : [symbol]
+        let engine = MachO.image([.loadDylib("/usr/lib/libSystem.B.dylib")], exporting: entries)
+        try write(engine, in: bundle, at: "Frameworks/\(path)")
     }
 
     static func electron(in bundle: URL, executable: String = "Stub", stem: String = "Electron Framework",

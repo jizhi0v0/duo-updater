@@ -564,4 +564,11 @@ private func goVerdict(_ modules: [String], names: [String], decoy: String = "")
     #expect(try goVerdict(modules, names: ["gioui.org/app.Main"]) == .gio)
     #expect(try goVerdict(modules, names: [mygoRun, wailsRun]) == nil)
     #expect(try goVerdict(modules, names: []) == nil)
+    for (path, entry) in [
+        ("github.com/wailsapp/wails", ".(*App).Run"),
+        ("github.com/wailsapp/wails/v3", "/pkg/application.(*App).Run"),
+    ] {
+        #expect(try goVerdict([mygo, path], names: [path + entry]) == .wails)
+        #expect(try goVerdict([mygo, path], names: [mygoRun, path + entry]) == nil)
+    }
 }

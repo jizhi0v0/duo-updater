@@ -93,7 +93,7 @@ enum BloodRuntimeProbe {
             try tar.run()
             tar.waitUntilExit()
             precondition(tar.terminationStatus == 0)
-            if kind == "nsh" {
+            if kind.hasPrefix("nsh") {
                 let resources = contents.appendingPathComponent("Resources/nsh")
                 try fm.createDirectory(at: resources, withIntermediateDirectories: true)
                 try Data("{}".utf8).write(to: resources.appendingPathComponent("app.json"))
@@ -134,6 +134,16 @@ enum BloodRuntimeProbe {
         for other in [cross, both, helper] {
             precondition(other.myGoUpdate == nil && MyGoUpdateConfig.read(bundleAt: other.path) == nil)
         }
+        for kind in ["fyneOnly", "gioOnly", "unrelated", "noLoop", "dual", "v3Both"] {
+            let app = try sample(kind)
+            precondition(app.runtime == .native && app.myGoUpdate == nil, kind)
+            precondition(MyGoUpdateConfig.read(bundleAt: app.path) == nil, kind)
+        }
+        for (kind, expected) in [("owned", AppRuntime.nsgo), ("v1", .wails), ("v3", .wails)] {
+            let app = try sample(kind)
+            precondition(app.runtime == expected && app.myGoUpdate == nil, kind)
+            precondition(MyGoUpdateConfig.read(bundleAt: app.path) == nil, kind)
+        }
         print("CASE go-loop-conflicts")
 
         let collision = try sample("collision")
@@ -143,7 +153,30 @@ enum BloodRuntimeProbe {
         precondition(collision.runtime == .native && wry.runtime == .native && custom.runtime == .tauri)
         precondition(rust.runtime == .gpui && pure.runtime == .gpui && painter.runtime == .egui)
         precondition(RuntimeTag.help(.native).contains("AppKit") && RuntimeTag.help(.native).contains("SwiftUI"))
-        precondition(RuntimeTag.help(.gpui).contains("GPUI") && RuntimeTag.help(.gpui).contains("Zed"))
+        let help = RuntimeTag.help(.gpui)
+        precondition(help.contains("GPUI") && help.contains("Zed"))
+        precondition(!help.replacingOccurrences(of: "GPUI", with: "").contains("GPU"))
+        let key = "Built with GPUI — the Rust UI framework used by Zed."
+        for language in ["de", "es", "fr", "it", "ja", "pt-BR", "ru", "tr", "zh-Hans", "zh-Hant"] {
+            let bundle = Bundle(path: Bundle.main.path(forResource: language, ofType: "lproj")!)!
+            let localized = bundle.localizedString(forKey: key, value: nil, table: nil)
+            precondition(localized != key && localized.contains("GPUI") && localized.contains("Zed"), language)
+            precondition(!localized.replacingOccurrences(of: "GPUI", with: "").contains("GPU"), language)
+        }
+        for kind in ["noKit", "tauriOnly", "backendOnly"] {
+            let incomplete = try sample(kind)
+            precondition(incomplete.runtime == .native, kind)
+        }
+        for (kind, runtime, components) in [
+            ("nshWeb", AppRuntime.nsh, ["GPUI", "WKWebView"]),
+            ("nshLocal", .nsh, ["GPUI"]),
+            ("wgpu", .egui, ["wgpu"]),
+            ("unsupported", .egui, []),
+        ] {
+            let app = try sample(kind)
+            precondition(app.runtime == runtime, kind)
+            precondition(RuntimeComposition.read(runtime, bundleAt: app.path).map(\.name) == components, kind)
+        }
         precondition(RuntimeComposition.read(.gpui, bundleAt: rust.path).map(\.name) == ["WKWebView"])
         precondition(RuntimeComposition.read(.gpui, bundleAt: pure.path).isEmpty)
         precondition(RuntimeComposition.read(.egui, bundleAt: painter.path).map(\.name) == ["glow"])

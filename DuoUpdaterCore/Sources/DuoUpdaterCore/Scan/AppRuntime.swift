@@ -932,13 +932,15 @@ public enum AppRuntimeDetector {
     private static func containsCratePath(
         _ raw: UnsafeRawBufferPointer, _ name: String, source: String = "", carried: Int = 0
     ) -> Bool {
-        let needle = Array("/\(name)".utf8)
+        let needle = Array(name.utf8)
         guard let base = raw.baseAddress else { return false }
         var offset = 0
         while offset < raw.count,
               let hit = memmem(base + offset, raw.count - offset, needle, needle.count) {
             let start = base.distance(to: UnsafeRawPointer(hit))
             offset = start + needle.count
+            // Cargo also emits workspace-relative paths at the start of a C string.
+            guard start == 0 || raw[start - 1] == 0 || raw[start - 1] == UInt8(ascii: "/") else { continue }
             let limit = Int(PATH_MAX)
             let lower = max(0, start - limit)
             let upper = min(raw.count, start + limit)
@@ -951,9 +953,16 @@ public enum AppRuntimeDetector {
                     version = suffix.dropFirst(fork.count)
                 }
             }
-            guard version.isEmpty || version.wholeMatch(of: /-[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?/) != nil
-            else { continue }
-            let file = String(decoding: raw[slash..<end], as: UTF8.self)
+            var file = String(decoding: raw[slash..<end], as: UTF8.self)[...]
+            if version.wholeMatch(of: /-[0-9a-f]{16}/) != nil {
+                // Cargo git dependencies can be workspace roots themselves.
+                // Require the checkout directory and revision, not just a hex suffix.
+                guard raw[lower..<start].suffix(15).elementsEqual("/git/checkouts/".utf8),
+                      let revision = file.prefixMatch(of: /\/[0-9a-f]{7,40}\//) else { continue }
+                file = file.dropFirst(revision.0.count - 1)
+            } else if !version.isEmpty && version.wholeMatch(of: /-[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?/) == nil {
+                continue
+            }
             let expected = "/src/" + source
             guard file.hasSuffix(".rs"),
                   expected.hasSuffix("/") ? file.hasPrefix(expected) : file == expected else { continue }

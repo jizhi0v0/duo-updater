@@ -14,7 +14,16 @@ extension AppRuntimeDetector {
             candidates[.mygo] = ["\(myGoModule).(*Application).Run"]
         }
         for path in wailsModules where info.module(path) != nil {
-            candidates[.wails, default: []] += ["\(path).Run", "\(path)/pkg/application.(*Application).Run"]
+            // v1 and v3 expose a method on App. Only v2 has a package-level Run.
+            let entry: String
+            if path.hasSuffix("/v3") {
+                entry = path + "/pkg/application.(*App).Run"
+            } else if path.hasSuffix("/v2") {
+                entry = path + ".Run"
+            } else {
+                entry = path + ".(*App).Run"
+            }
+            candidates[.wails, default: []].append(entry)
         }
         if info.module(nsGoModule) != nil {
             candidates[.nsgo] = ["\(nsGoModule)/internal/platform/macos.Run"]

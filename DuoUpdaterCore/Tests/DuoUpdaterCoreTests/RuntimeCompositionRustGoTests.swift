@@ -205,3 +205,14 @@ private func read(_ runtime: AppRuntime, _ sections: [String: String]) throws ->
         #expect(RuntimeComposition.read(runtime, bundleAt: bundle).isEmpty)
     }
 }
+
+@Test func rustComponentsAcceptRelativeSourcesAndCargoGitCheckouts() throws {
+    for path in ["wry/src/wkwebview/mod.rs",
+                 "/cargo/git/checkouts/wry-0123456789abcdef/123abcd/src/wkwebview/mod.rs"] {
+        #expect(try read(.gpui, cstring(path)).map(\.id) == ["gpui.webview"])
+    }
+    #expect(try read(.egui, cstring("eframe/src/native/glow_integration.rs")).map(\.id) == ["egui.glow"])
+    #expect(try read(.gpui, cstring(
+        "/other/wry-0123456789abcdef/123abcd/src/wkwebview/mod.rs",
+        "/cargo/git/checkouts/wry-0123456789abcdef/other/src/wkwebview/mod.rs")).isEmpty)
+}

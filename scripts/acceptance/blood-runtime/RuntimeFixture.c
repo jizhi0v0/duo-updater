@@ -3,7 +3,39 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#if defined(FIXTURE_nsgo) || defined(FIXTURE_moduleOnly)
+#define MYGO "dep\tgithub.com/egoist/mygo\tv0.11.1\n"
+#define MYGO_RUN "github.com/egoist/mygo.(*Application).Run"
+#define WAILS3_RUN "github.com/wailsapp/wails/v3/pkg/application.(*App).Run"
+
+#if defined(FIXTURE_noLoop) || defined(FIXTURE_owned) || defined(FIXTURE_dual)
+#define MODULES MYGO "dep\tgithub.com/nsgo-dev/nsgo\tv0.8.0\n"
+#if defined(FIXTURE_noLoop)
+#define ENTRY "other.Run"
+#elif defined(FIXTURE_owned)
+#define ENTRY "github.com/nsgo-dev/nsgo/internal/platform/macos.Run"
+#else
+#define ENTRY MYGO_RUN "\0github.com/nsgo-dev/nsgo/internal/platform/macos.Run"
+#endif
+#elif defined(FIXTURE_v3) || defined(FIXTURE_v3Both)
+#define MODULES MYGO "dep\tgithub.com/wailsapp/wails/v3\tv3.0.0-beta.24\n"
+#ifdef FIXTURE_v3
+#define ENTRY WAILS3_RUN
+#else
+#define ENTRY MYGO_RUN "\0" WAILS3_RUN
+#endif
+#elif defined(FIXTURE_v1)
+#define MODULES MYGO "dep\tgithub.com/wailsapp/wails\tv1.16.9\n"
+#define ENTRY "github.com/wailsapp/wails.(*App).Run"
+#elif defined(FIXTURE_unrelated)
+#define MODULES "dep\texample.org/helper\tv1.0.1\n"
+#define ENTRY "github.com/nsgo-dev/nsgo/internal/platform/macos.Run\0fyne.io/fyne/v2/app.(*fyneApp).Run\0gioui.org/app.Main"
+#elif defined(FIXTURE_fyneOnly)
+#define MODULES "dep\tfyne.io/fyne/v2\tv2.8.5\n"
+#define ENTRY "fyne.io/fyne/v2/app.(*fyneApp).Run.func1"
+#elif defined(FIXTURE_gioOnly)
+#define MODULES "dep\tgioui.org\tv0.10.3\n"
+#define ENTRY "gioui.org/app.Main.func1"
+#elif defined(FIXTURE_nsgo) || defined(FIXTURE_moduleOnly)
 #define MODULES "dep\tgithub.com/nsgo-dev/nsgo\tv0.8.0\n"
 #ifdef FIXTURE_nsgo
 #define ENTRY "github.com/nsgo-dev/nsgo/internal/platform/macos.Run"
@@ -55,18 +87,37 @@ static const struct {
 int main(void) {
     puts("/build/gpui-migration/Window.m");
     puts("https://example.org/egui-guide");
-#if defined(FIXTURE_custom) || defined(FIXTURE_wry)
-    puts("registry/wry-0.55.1/src/wkwebview/mod.rs");
-#ifdef FIXTURE_custom
+    puts("/images/gpui-logo.png");
+    puts("https://example.org/gpui-0.3.0/src/app.rs");
+    puts("https://example.org/egui-0.33.3/src/context.rs");
+#if defined(FIXTURE_custom) || defined(FIXTURE_noKit) || defined(FIXTURE_tauriOnly)
     puts("registry/tauri-2.13.1/src/webview/plugin.rs");
+#endif
+#if defined(FIXTURE_custom) || defined(FIXTURE_noKit) || defined(FIXTURE_backendOnly)
     puts("registry/tauri-runtime-wry-2.14.0/src/lib.rs");
+#endif
+#if defined(FIXTURE_wry) || defined(FIXTURE_custom)
+    puts("registry/wry-0.55.1/src/wkwebview/mod.rs");
+#elif defined(FIXTURE_nshWeb) || defined(FIXTURE_nshLocal)
+    puts("crates/nsh-core/src/core/mod.rs");
+    puts("crates/gpui/src/app.rs");
+#ifdef FIXTURE_nshWeb
+    puts("/cargo/git/checkouts/wry-0123456789abcdef/123abcd/src/wkwebview/mod.rs");
+#else
+    puts("app/src/wkwebview/mod.rs");
+#endif
+#elif defined(FIXTURE_wgpu) || defined(FIXTURE_unsupported)
+    puts("registry/egui-0.33.3/src/context.rs");
+    puts("app/src/native/glow_integration.rs");
+#ifdef FIXTURE_wgpu
+    puts("registry/egui-wgpu-0.33.3/src/renderer.rs");
 #endif
 #elif defined(FIXTURE_rust)
     puts("registry/gpui-0.3.0/src/window.rs");
     puts("registry/wry-0.55.1/src/wkwebview/mod.rs");
 #elif defined(FIXTURE_painter)
     puts("registry/egui-0.33.3/src/context.rs");
-    puts("registry/eframe-0.33.3/src/native/glow_integration.rs");
+    puts("eframe/src/native/glow_integration.rs");
     puts("app/src/native/wgpu_integration.rs");
 #elif defined(FIXTURE_gpuiOnly)
     puts("crates/gpui/src/app.rs");

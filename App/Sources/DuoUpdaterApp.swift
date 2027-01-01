@@ -1,4 +1,5 @@
 import SwiftUI
+import QuartzCore
 import AppKit
 import DuoUpdaterCore
 
@@ -106,13 +107,30 @@ extension EnvironmentValues {
 struct MenuBarWindowHeight: ViewModifier {
     @State private var anchor = Anchor()
 
-    @MainActor final class Anchor {
-        weak var view: NSView?
+    @MainActor @Observable final class Anchor {
+        @ObservationIgnored weak var view: NSView?
 
-        func fitSelection() {
-            // Several queued clicks can otherwise be delivered before the
-            // next layout pass and collapse into a single change of height.
-            view?.window?.contentView?.layoutSubtreeIfNeeded()
+        // These values exist only during the button action. They let the
+        // picker and menu draw without waiting for a workbench sidebar to
+        // rebuild. Refreshes and the next click always use the model.
+        private(set) var pickerSelection: Set<AppFacet>?
+        private(set) var selection: Set<AppFacet>?
+
+        func fitSelection(_ filters: Set<AppFacet>) {
+            guard let window = view?.window else { return }
+            defer {
+                pickerSelection = nil
+                selection = nil
+            }
+            pickerSelection = filters
+            CATransaction.flush()
+
+            // Fit every click before returning, including queued clicks
+            // which could otherwise share a single change of height.
+            selection = filters
+            window.contentView?.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            CATransaction.flush()
         }
     }
 

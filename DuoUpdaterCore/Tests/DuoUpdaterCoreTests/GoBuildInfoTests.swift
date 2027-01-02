@@ -534,8 +534,9 @@ private let otherGoApp = GoBuildInfo.parse(goVersion: "go1.26.0", modinfo: """
 
 /// Include a source-path decoy after the function names and read the selected
 /// slice through the production module and function readers.
-private func goImage(_ modules: [String], names: [String], decoy: String = "", rodata: Data? = nil) -> Data {
-    let records = modules.map { "dep\t\($0)\tv1.2.3\n" }.joined()
+private func goImage(_ modules: [String], names: [String], decoy: String = "", rodata: Data? = nil,
+                     versions: [String: String] = [:]) -> Data {
+    let records = modules.map { "dep\t\($0)\t\(versions[$0] ?? "v1.2.3")\n" }.joined()
     let table = Data((["runtime.main"] + names + [""]).joined(separator: "\0").utf8)
     var pcln = Data()
     pcln.le32(0xffff_fff1, 0x0804_0000)
@@ -585,6 +586,34 @@ private func goVerdict(_ modules: [String], names: [String], decoy: String = "")
     ] {
         #expect(try goVerdict([mygo, path], names: [path + entry]) == .wails)
         #expect(try goVerdict([mygo, path], names: [mygoRun, path + entry]) == nil)
+    }
+}
+
+@Test func wailsVersionFollowsTheLinkedApplicationModule() throws {
+    let scratch = try Scratch(); defer { scratch.cleanUp() }
+    let v1 = "github.com/wailsapp/wails"
+    let v2 = v1 + "/v2"
+    let v3 = v1 + "/v3"
+    let mygo = AppRuntimeDetector.myGoModule
+    let direct = v2 + "/pkg/application.(*Application).Run"
+    let run = v3 + "/pkg/application.(*App).Run"
+    let versions = [v2: "v2.10.1", v3: "v3.0.0-alpha.7"]
+    let cases: [([String], [String], AppRuntime?, String?)] = [
+        ([v2], [], .wails, "2.10.1"),
+        ([v2, v3, mygo], [v2 + "/pkg/logger.New", mygo + ".IsDev", run], .wails, "3.0.0-alpha.7"),
+        ([v1, v2], [direct], .wails, "2.10.1"),
+        ([v1, v2], [direct, v2 + ".Run"], .wails, "2.10.1"),
+        ([v1, v3], [v1 + ".(*App).Run"], .wails, "1.2.3"),
+        ([v2, v3], [direct, run], .wails, nil),
+        ([v2, v3], [], nil, nil),
+        ([v2, mygo], [direct, mygo + ".(*Application).Run"], nil, nil),
+    ]
+    for (modules, names, runtime, version) in cases {
+        let bundle = try scratch.app(goImage(modules, names: names, versions: versions))
+        let result = AppRuntimeDetector.read(
+            bundleAt: bundle, isiOSAppOnMac: false, infoPlist: ["CFBundleExecutable": "demo"])
+        #expect(result.runtime == runtime, "\(names)")
+        #expect(RuntimeVersion.read(.wails, bundleAt: bundle, scanningBinaries: false) == version, "\(names)")
     }
 }
 

@@ -50,34 +50,42 @@ enum RustSourceLocations {
         let identity: Identity
         let candidates: Set<Marker>
         let crates: Set<Marker>
+        let tauriVersion: String?
     }
 
     private static let cache = Mutex<[String: Proof]>([:])
+
+    /// Detection and the detail view must use the same core records, including
+    /// when the version is unknown. A Wry backend can have a different version.
+    static func tauriVersion(in image: RuntimeImage) -> RuntimeVersion.Probe {
+        guard let proof = proof(for: image), image.isCurrent else { return .unreadable }
+        guard let version = proof.tauriVersion else { return .absent }
+        return .found(version)
+    }
+
+    private static func proof(for image: RuntimeImage) -> Proof? {
+        let path = image.url.path
+        if let hit = cache.withLock({ $0[path] }), hit.identity == image.identity { return hit }
+        guard let proof = read(image), image.isCurrent else { return nil }
+        if !proof.crates.isEmpty {
+            cache.withLock {
+                if $0.count >= 128 { $0.removeAll(keepingCapacity: true) }
+                $0[path] = proof
+            }
+        }
+        return proof
+    }
 
     static func confirmed(
         in image: RuntimeImage?, candidates: Set<Marker>, constants: AppRuntimeDetector.ConstantReader?,
         legacyTauri: (RuntimeImage) -> Bool
     ) -> Set<Marker> {
         guard let image, !candidates.isDisjoint(with: [.gpui, .egui, .nshCore, .tauri]) else { return [] }
-        let url = image.url, identity = image.identity
-
         // The scan's string-table pass is only a prefilter. Load commands,
         // WebKit, implementation names, paths, fixups and records all come
         // from this descriptor. A supplied filter can veto but never add one.
-        let extra = constants?(url)
-        let proof: Proof
-        if let hit = cache.withLock({ $0[url.path] }), hit.identity == identity {
-            proof = hit
-        } else {
-            guard let result = read(image), image.isCurrent else { return [] }
-            proof = result
-            if !proof.crates.isEmpty {
-                cache.withLock {
-                    if $0.count >= 128 { $0.removeAll(keepingCapacity: true) }
-                    $0[url.path] = proof
-                }
-            }
-        }
+        let extra = constants?(image.url)
+        guard let proof = proof(for: image) else { return [] }
         // A replaced file can add a conflicting UI, a higher-priority runner
         // or an incomplete Tauri backend. Never decide from a partial set.
         guard proof.candidates.isSubset(of: candidates) else { return [] }
@@ -133,6 +141,10 @@ enum RustSourceLocations {
         // Wry runtime often concentrates all but one location in src/lib.rs.
         var lines: [Data: UInt32] = [:]
         var confirmed: [Marker: Set<String>] = [:]
+        // Two distinct core files must agree. Never use a version from
+        // another crate, an unrelated string or the first of multiple builds.
+        var tauriFiles: [String?: Set<String>] = [:]
+        var verifiedCoreOffsets = Set<Int>()
         let needles = pending.map { ($0, Array($0.rawValue.utf8)) }
         let complete = names.withUnsafeBytes { (paths: UnsafeRawBufferPointer) in
             let size = UInt64(paths.count)
@@ -145,6 +157,7 @@ enum RustSourceLocations {
                     let raw = bytes.loadUnaligned(fromByteOffset: i, as: UInt64.self).littleEndian
                     guard let address = pointers.target(raw), address >= start, address - start < size else { continue }
                     let offset = Int(address - start)
+                    if verifiedCoreOffsets.contains(offset) { continue }
                     let length = bytes.loadUnaligned(fromByteOffset: i + 8, as: UInt64.self).littleEndian
                     guard length > 3, length < PATH_MAX, length < paths.count - offset,
                           offset == 0 || paths[offset - 1] == 0, paths[offset + Int(length)] == 0 else { continue }
@@ -160,10 +173,16 @@ enum RustSourceLocations {
                         // Core-only packages need versioned Cargo locations on
                         // this descriptor. A version elsewhere in the file or
                         // remembered for another executable cannot supply one.
-                        if marker == .tauri, !candidates.contains(.tauriWry), !source.versioned { continue }
+                        if marker == .tauri, !candidates.contains(.tauriWry), source.version == nil { continue }
                         let key = Data(paths[range])
                         if let first = lines[key] {
                             guard first != line else { continue }
+                            if marker == .tauri {
+                                tauriFiles[source.version, default: []].insert(source.file)
+                                verifiedCoreOffsets.insert(offset)
+                                // Check later records for conflicting versions.
+                                continue
+                            }
                             confirmed[marker, default: []].insert(source.file)
                             if confirmed[marker]?.count == (marker == .tauriWry ? 1 : 2) {
                                 pending.remove(marker)
@@ -178,6 +197,10 @@ enum RustSourceLocations {
             }
         }
         guard complete else { return nil }
-        return Proof(identity: image.identity, candidates: candidates, crates: Set(needles.map { $0.0 }).subtracting(pending))
+        let versions = tauriFiles.filter { $0.value.count >= 2 }.keys
+        if !versions.isEmpty { pending.remove(.tauri) }
+        return Proof(identity: image.identity, candidates: candidates,
+                     crates: Set(needles.map { $0.0 }).subtracting(pending),
+                     tauriVersion: versions.count == 1 ? versions.first ?? nil : nil)
     }
 }

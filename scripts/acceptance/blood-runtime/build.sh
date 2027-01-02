@@ -27,13 +27,13 @@ for kind in old new native partial nsh nsgo fyne gio moduleOnly cross both mygoL
     mixed oldData badAddress badLength badColumn badLine duplicate standaloneNSH noAssertion \
     foreignRecords eguiDecoy tauriDocs tauriLinks tauriAssigned gpuiLinks fakeBackend fakeCore \
     nshDocs standaloneDocs fakePlatform fakeNSHCore noTauriVersion vendored vendoredPair vendoredForeign unownedVersion \
-    alias noWebKitMixed webKitMixed; do
+    alias noWebKitMixed webKitMixed v3Logger twoMajors tauriMixed vendoredDocs; do
     case "$kind" in
         old|new|native|partial) fixture=Fixture.c ;;
         *) fixture=RuntimeFixture.c ;;
     esac
     extra=()
-    case "$kind" in custom|corePair|plainPair|wry|tauriOnly|backendOnly|noTauriVersion|tauriDocs|tauriLinks|tauriAssigned|gpuiLinks|fakeBackend|fakeCore|vendored|vendoredPair|vendoredForeign|unownedVersion|webKitMixed) extra=(-Wl,-needed_framework,WebKit) ;; esac
+    case "$kind" in custom|corePair|plainPair|wry|tauriOnly|backendOnly|noTauriVersion|tauriDocs|tauriLinks|tauriAssigned|gpuiLinks|fakeBackend|fakeCore|vendored|vendoredPair|vendoredForeign|unownedVersion|webKitMixed|tauriMixed|vendoredDocs) extra=(-Wl,-needed_framework,WebKit) ;; esac
     case "$kind" in
         oldData) extra=(-Wl,-no_data_const -Wl,-no_fixup_chains) ;;
         rust|painter) extra=(-Wl,-no_fixup_chains) ;;

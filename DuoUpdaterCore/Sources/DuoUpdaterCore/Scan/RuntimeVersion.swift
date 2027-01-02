@@ -29,12 +29,8 @@ public enum RuntimeVersion {
     ///   when the caller would pay it for every app on the machine, on when a single
     ///   app's detail is being shown.
     ///
-    ///   It is **not** a promise that a library-wide scan never walks a binary, and
-    ///   it stopped being one in this branch: `.tauri` arrives here with scanning on
-    ///   from inside the scan itself, because for that runtime the walk *is* the
-    ///   detection. What keeps that affordable is not this flag but the filter in
-    ///   `AppRuntimeDetector`, which admits six bundles out of about a hundred and
-    ///   fifty. See `carriesTauriCrate(bundleAt:)`.
+    ///   A Tauri scan can request a version for a legacy Cargo package. The
+    ///   scanner and detail view share the selected image's source records.
     public static func read(
         _ runtime: AppRuntime,
         bundleAt inputBundleURL: URL,
@@ -62,7 +58,7 @@ public enum RuntimeVersion {
         }
         let identity = image?.identity.cacheKey ?? executable.flatMap { executableIdentity(of: $0) }
         let key = identity.map { "\(bundleURL.path)|\(runtime.rawValue)|\($0)" }
-        if let key, let remembered = cached(key) { return remembered }
+        if let key, let remembered = cached(key) { return image?.isCurrent == false ? nil : remembered }
 
         // `.tauri`'s verdict also outlives *this* process — see
         // `TauriProofStore`. The lookup sits here, above the `scanningBinaries`
@@ -75,6 +71,7 @@ public enum RuntimeVersion {
         // must not survive past the process that reached it.
         if runtime == .tauri, let identity,
            let diskAnswer = TauriProofStore.shared.lookup(forBundleAt: bundleURL.path, identity: identity) {
+            guard image?.isCurrent == true else { return nil }
             if let key { remember(diskAnswer, for: key) }
             return diskAnswer
         }
@@ -88,16 +85,19 @@ public enum RuntimeVersion {
         case .qt:       version = qtVersion(bundleAt: bundleURL, executable: executable)
         case .java:     version = javaVersion(bundleAt: bundleURL)
         case .tauri:
-            guard scanningBinaries, let image, (try? image.file.seek(toOffset: 0)) != nil else { return nil }
-            // The one place the difference between "proved absent" and "could not
-            // read" matters, because a nil here is a *verdict* — `carriesTauriCrate`
-            // turns it into "this app is not Tauri", and that verdict is
-            // remembered twice over: in `cache`, for the life of this process, and
-            // in `TauriProofStore` on disk, for every process after it. A
-            // half-read binary must therefore leave no trace in either: no
-            // answer, nothing remembered, asked again next time.
-            switch probe(reading: { try image.file.read(upToCount: scanChunkSize) },
-                         for: "tauri-", components: 3) {
+            guard scanningBinaries, let image else { return nil }
+            let result: Probe
+            if image.commands != nil {
+                result = RustSourceLocations.tauriVersion(in: image)
+            } else {
+                // Keep the raw byte reader for non-Mach-O inputs. An unknown
+                // executable layout must never turn a URL into a Mach-O proof.
+                guard MachOImports.hasMachOHeader(image.file) == false,
+                      (try? image.file.seek(toOffset: 0)) != nil else { return nil }
+                result = probe(reading: { try image.file.read(upToCount: scanChunkSize) },
+                               for: "tauri-", components: 3)
+            }
+            switch result {
             case .found(let found): version = found
             case .absent:           version = nil
             case .unreadable:       return nil
@@ -120,10 +120,7 @@ public enum RuntimeVersion {
             version = image?.goBuildInfo?
                 .module(AppRuntimeDetector.gioModule)?.builtVersion
         case .wails:
-            // The same section, under whichever of Wails's module paths the app uses.
-            let modules = image?.goBuildInfo
-            version = AppRuntimeDetector.wailsModules.lazy
-                .compactMap { modules?.module($0)?.builtVersion }.first
+            version = image.flatMap(AppRuntimeDetector.wailsVersion)
         case .flutter, .native, .catalyst, .iOSApp, .reactNative, .gpui, .egui, .nsh, .blood:
             version = nil
         }
@@ -167,9 +164,8 @@ public enum RuntimeVersion {
     /// Remembered answers, keyed by bundle path, runtime, and what the executable
     /// looked like when the answer was read.
     ///
-    /// Grows by one entry per app per update, for every app whose detail has been
-    /// opened *and* for every cargo-bundled WebView app on the machine, since the
-    /// scan proves those to classify them — six bundles here. Two scans that
+    /// Includes lookups from the detail view and legacy Tauri checks during
+    /// scanning. The persistent store covers Tauri versions only. Two reads that
     /// overlap can both miss and both walk the same binary; they write the same
     /// value, so the cost is a duplicated read rather than a wrong answer, and
     /// de-duplicating in flight is not worth a second lock.
@@ -332,40 +328,10 @@ public enum RuntimeVersion {
 
     // MARK: - Tauri
 
-    /// Whether this bundle is Tauri at all — `AppRuntimeDetector`'s proof, and the
-    /// version it displays, from one read.
-    ///
-    /// Tauri compiles into the executable, so its only trace is the Cargo
-    /// dependency path Rust bakes into panic metadata:
-    /// `…/registry/src/…/tauri-2.11.5/src/lib.rs`. Either that path is there or it
-    /// is not, and if it is, the version is right beside it — so the detector
-    /// asking "is this Tauri" during a scan and the detail view asking "which
-    /// Tauri" later share one cache entry, and the walk happens once per binary
-    /// rather than once per asker. Since `TauriProofStore`, "once per binary"
-    /// no longer means once per binary *per process*: the menu-bar app pays for
-    /// a bundle's walk at most once between updates, and `duo` — a fresh
-    /// process on every invocation — reads that answer back rather than
-    /// re-paying it on every `duo list`.
-    ///
-    /// `tauri-runtime-wry-2.11.4` deliberately does not match: the character after
-    /// the prefix has to be a digit, so only the framework crate itself is read.
-    ///
-    /// Two shapes this cannot see, both of which read as *not Tauri*:
-    ///
-    /// - **A `tauri` taken as a git or path dependency.** Cargo lays those out as
-    ///   `git/checkouts/tauri-<hash>/<rev>/…`, with no version to find. Rare for a
-    ///   shipped app, which takes the crates.io release, but not hypothetical — the
-    ///   Longbridge audit in `docs/app-audits/` shows exactly that layout for two
-    ///   of its own dependencies.
-    /// - **A universal binary's other slice.** The gate that admits a bundle here
-    ///   parses the arm64 slice (`MachOImports`); this walks the file end to end,
-    ///   so on a fat binary it also passes over the Intel one. Both slices come out
-    ///   of the same `cargo build` and carry the same crate paths, so the answer
-    ///   agrees — it is the bytes read, not the verdict, that are larger than they
-    ///   need to be. One of the six candidates here (CC Switch) is fat.
-    ///
-    /// A verdict this reaches is persisted past this process — see
-    /// `TauriProofStore.proverGeneration` for what that requires of edits here.
+    /// A legacy cargo-bundle shell needs versioned Tauri core records. A
+    /// workspace checkout with independently proved core and Wry records
+    /// can still be Tauri even if there is no displayable version.
+    /// Changes to either version reader require TauriProofStore generation review.
     public static func carriesTauriCrate(bundleAt bundleURL: URL) -> Bool {
         read(.tauri, bundleAt: bundleURL, scanningBinaries: true) != nil
     }

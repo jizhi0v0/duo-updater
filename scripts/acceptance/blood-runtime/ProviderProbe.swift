@@ -75,18 +75,68 @@ public enum BloodAcceptance {
         let b = RuntimeImage(path)!
         precondition(!a.isCurrent && b.isCurrent)
         try replaceLink(path, with: first)
-        precondition(a.isCurrent && !b.isCurrent)
-        // The visited path is back at A. Reading B must not cache its
-        // negative result under A's identity. The walk must advance the
-        // descriptor it keyed, even after a link round trip.
+        precondition(!a.isCurrent && !b.isCurrent)
+        // Neither invalidated descriptor can answer a new question, even
+        // though A is now back. Only a fresh read may cache a verdict.
+        precondition(RuntimeVersion.read(.tauri, bundleAt: bundle, scanningBinaries: true, pinned: a) == nil)
         precondition(RuntimeVersion.read(.tauri, bundleAt: bundle, scanningBinaries: true, pinned: b) == nil)
-        try a.file.seek(toOffset: 0)
-        let next = RuntimeVersion.read(.tauri, bundleAt: bundle, scanningBinaries: true, pinned: a)
-        let advanced = try a.file.offset()
+        let fresh = RuntimeImage(path)!
+        let next = RuntimeVersion.read(.tauri, bundleAt: bundle, scanningBinaries: true, pinned: fresh)
+        let advanced = try fresh.file.offset()
         precondition(next == "2.13.1" && advanced > 0)
         precondition(RuntimeVersion.read(.tauri, bundleAt: bundle, scanningBinaries: false) == next)
         let row = AppScanner(locations: [home]).scan(bundlesAt: [bundle]).first
         precondition(row?.runtime == .tauri)
+    }
+
+    public static func tauriRestoredPath(home: URL, mixed: URL, replacement: URL) throws {
+        let bundle = home.appendingPathComponent(UUID().uuidString + ".app")
+        try FileManager.default.copyItem(at: mixed, to: bundle)
+        let bin = "Contents/MacOS/blood"
+        let path = bundle.appendingPathComponent(bin)
+        let first = mixed.appendingPathComponent(bin)
+        try replaceLink(path, with: first)
+        let info: [String: Any] = ["CFBundleExecutable": "blood", "LSRequiresCarbon": true,
+                                   "CSResourcesFileMapped": true]
+        func stable(_ proof: AppRuntimeDetector.TauriProof? = nil) -> AppRuntime? {
+            AppRuntimeDetector.read(bundleAt: bundle, isiOSAppOnMac: false, infoPlist: info,
+                                    carriesTauriCrate: proof).runtime
+        }
+        // A real veto would leave GPUI. An identity failure must discard
+        // the entire reading, even if the path recovers before publication.
+        precondition(stable() == .tauri && stable { _ in false } == .gpui)
+        let images = AppRuntimeDetector.Images()
+        let pinned = images.image(at: path)!
+        var attempted = false
+        let reading = AppRuntimeDetector.read(bundleAt: bundle, isiOSAppOnMac: false, infoPlist: info,
+            images: images, linkedLibraries: images.linkedLibraries, carriesTauriCrate: { url in
+                attempted = true
+                try! replaceLink(path, with: replacement.appendingPathComponent(bin))
+                let version = RuntimeVersion.read(.tauri, bundleAt: url, scanningBinaries: true, pinned: pinned)
+                try! replaceLink(path, with: first)
+                return version != nil
+            }, goBuildInfo: images.goBuildInfo, markers: images.markers)
+        let result = images.validated(reading)
+        precondition(attempted && result.runtime == nil && result.binary == nil && result.frameworks.isEmpty)
+        precondition(stable() == .tauri)
+    }
+
+    public static func tauriCacheUpgrade(home: URL) throws {
+        let file = home.appendingPathComponent("old-tauri-proofs.json")
+        let entries: [String: Any] = [
+            "mixed": ["identity": "a", "version": "9.9.9"],
+            "switched": ["identity": "b"],
+        ]
+        let old: [String: Any] = ["generation": 2, "entries": entries]
+        try JSONSerialization.data(withJSONObject: old).write(to: file)
+        let store = TauriProofStore(fileURL: file)
+        precondition(store.lookup(forBundleAt: "mixed", identity: "a") == nil)
+        precondition(store.lookup(forBundleAt: "switched", identity: "b") == nil)
+        store.record("2.13.1", forBundleAt: "switched", identity: "b")
+        store.record(nil, forBundleAt: "mixed", identity: "a")
+        let reopened = TauriProofStore(fileURL: file)
+        precondition(reopened.lookup(forBundleAt: "switched", identity: "b") == .some("2.13.1"))
+        precondition(reopened.lookup(forBundleAt: "mixed", identity: "a") == .some(nil))
     }
 
     public static func run(home: URL, fixtures: URL) async throws -> CLIToolStatus {

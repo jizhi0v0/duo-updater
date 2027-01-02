@@ -143,10 +143,9 @@ public struct LinkedFrameworks: OptionSet, Sendable, Hashable, Codable {
 ///    all — nothing on disk says AppKit. The executable's linked dylibs do, and
 ///    they also separate a Catalyst app (links out of `/System/iOSSupport/`) from
 ///    an AppKit one. See `MachOImports`.
-/// 3. **Binary contents.** Tauri writes nothing to either — its only trace is a
-///    Cargo path inside the executable. Reading a whole binary is far too
-///    expensive to do for every app, so it runs only for the bundles the first
-///    two sources have already narrowed to a handful. See the `tauri` rule below.
+/// 3. **Binary contents.** Rust frameworks leave source locations in the
+///    executable. A crate path selects candidates for verification against
+///    those records in the same Mach-O slice.
 ///    MyGo is read from a binary too, but from one section the load commands
 ///    locate — Go's module list — rather than by a search. See `GoBuildInfo`.
 ///
@@ -632,11 +631,8 @@ public enum AppRuntimeDetector {
         // It cannot recurse. The sibling is a file, not a bundle, so nothing
         // re-enters `read`; the guard against the declared executable's own path
         // means no binary is read twice; and only the link-based rules are retried,
-        // never the Tauri proof — that one is a whole-binary byte search, the one
-        // read in this file measured in hundreds of milliseconds rather than
-        // fractions of one, and a launcher stub is not what it was budgeted for. A
-        // Tauri app hiding behind a stub therefore reads as native, which is the
-        // direction this file already fails in.
+        // never the Rust records. A launcher’s sibling need not be responsible
+        // for the UI. Keep that fallback limited to its system links.
         //
         // Cost is a `stat` for the bundles that would otherwise have gone
         // unlabelled — 4 of 161 on one machine here, 3 of 60 on another — and one
@@ -909,7 +905,7 @@ public enum AppRuntimeDetector {
 
     struct CrateSource {
         let file: String
-        let versioned: Bool
+        let version: String?
     }
 
     static func crateSource(
@@ -946,7 +942,7 @@ public enum AppRuntimeDetector {
             // src, are preserved in rustc panic locations.
             var file = String(decoding: raw[slash..<end], as: UTF8.self)
                 .replacing(/\/{2,}/, with: "/")[...]
-            var registryVersion = false
+            var registryVersion: String?
             if version.wholeMatch(of: /-[0-9a-f]{16}/) != nil {
                 // Cargo git dependencies can be workspace roots themselves.
                 // Require the checkout directory and revision, not just a hex suffix.
@@ -955,7 +951,7 @@ public enum AppRuntimeDetector {
                 file = file.dropFirst(revision.0.count - 1)
             } else if !version.isEmpty {
                 guard version.wholeMatch(of: /-[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?/) != nil else { continue }
-                registryVersion = true
+                registryVersion = String(version.dropFirst())
             }
             let expected = "/src/" + source
             // Only the nearest src/ can own this file. For example, a
@@ -965,7 +961,7 @@ public enum AppRuntimeDetector {
                   !file.dropFirst(4).contains("/src/"), !file.contains("/../") else { continue }
             let normalized = "/" + file.split(separator: "/").filter { $0 != "." }.joined(separator: "/")
             guard expected.hasSuffix("/") ? normalized.hasPrefix(expected) : normalized == expected else { continue }
-            return CrateSource(file: normalized, versioned: registryVersion)
+            return CrateSource(file: normalized, version: registryVersion)
         }
         return nil
     }

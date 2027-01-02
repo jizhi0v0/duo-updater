@@ -57,8 +57,15 @@ final class RuntimeImage {
 
     deinit { try? file.close() }
 
+    // A visit to a different image can veto an earlier candidate. Restoring
+    // the path must not turn that veto into evidence for a lower priority UI.
+    private var invalidated = false
     var isCurrent: Bool {
-        identity == Identity(file) && identity == Identity(at: url)
+        guard !invalidated, identity == Identity(file), identity == Identity(at: url) else {
+            invalidated = true
+            return false
+        }
+        return true
     }
 }
 

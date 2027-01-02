@@ -151,6 +151,17 @@ enum BloodRuntimeProbe {
         }
         print("CASE go-loop-conflicts")
 
+        for kind in ["v3Logger", "twoMajors"] {
+            let app = try sample(kind)
+            precondition(app.runtime == .wails && app.myGoUpdate == nil)
+            precondition(MyGoUpdateConfig.read(bundleAt: app.path) == nil)
+            let expected = kind == "v3Logger" ? "3.0.0-beta.24" : nil
+            for scan in [false, true] {
+                precondition(RuntimeVersion.read(.wails, bundleAt: app.path, scanningBinaries: scan) == expected)
+            }
+        }
+        print("CASE wails-entry-version")
+
         let dual = try sample("dual")
         try BloodAcceptance.goReplacement(home: home, first: both.path, second: dual.path, owner: owner.path)
         print("CASE go-image-replacement")
@@ -223,6 +234,14 @@ enum BloodRuntimeProbe {
         }
         try checkRust("unownedVersion", .native, cargo: true)
         print("CASE rust-vendored-paths")
+        for cargo in [false, true] {
+            let app = try sample("vendoredDocs", cargo: cargo)
+            precondition(app.runtime == .tauri)
+            for scan in [true, false] {
+                precondition(RuntimeVersion.read(.tauri, bundleAt: app.path, scanningBinaries: scan) == nil)
+            }
+        }
+        print("CASE tauri-core-version")
         try checkRust("alias", .native)
         try checkRust("gpuiOnly", .gpui)
         print("CASE rust-source-alias")
@@ -289,6 +308,12 @@ enum BloodRuntimeProbe {
         let workspace = try sample("noTauriVersion", cargo: true)
         try BloodAcceptance.tauriReplacement(home: home, registry: legacy.path, workspace: workspace.path)
         print("CASE tauri-version-descriptor")
+        let mixedEntry = try sample("tauriMixed", cargo: true)
+        precondition(mixedEntry.runtime == .tauri)
+        try BloodAcceptance.tauriRestoredPath(home: home, mixed: mixedEntry.path, replacement: workspace.path)
+        print("CASE tauri-restored-path")
+        try BloodAcceptance.tauriCacheUpgrade(home: home)
+        print("CASE tauri-cache-generation")
 
         // Neither image is a framework on its own. Return the real constants
         // of the first image as its path changes to the second image.

@@ -80,13 +80,16 @@ struct TauriProofStoreTests {
         let staleGeneration = TauriProofStore.proverGeneration - 1
         let json = """
         {"generation": \(staleGeneration), "entries": \
-        {"/Applications/Old.app": {"identity": "id-1", "version": "9.9.9"}}}
+        {"/Applications/Old.app": {"identity": "id-1", "version": "9.9.9"}, \
+         "/Applications/Switch.app": {"identity": "id-2", "version": null}}}
         """
         try Data(json.utf8).write(to: file)
 
         let store = TauriProofStore(fileURL: file)
         #expect(store.lookup(forBundleAt: "/Applications/Old.app", identity: "id-1") == nil,
                 "a record stamped with a different proverGeneration must not be trusted")
+        #expect(store.lookup(forBundleAt: "/Applications/Switch.app", identity: "id-2") == nil,
+                "a stale negative is a miss, not a cached absence")
     }
 
     /// A file predating the generation field entirely — the flat

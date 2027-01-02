@@ -7,6 +7,14 @@
 #define MYGO_RUN "github.com/egoist/mygo.(*Application).Run"
 #define WAILS3_RUN "github.com/wailsapp/wails/v3/pkg/application.(*App).Run"
 
+#ifdef FIXTURE_tauriMixed
+#define FIXTURE_gpuiOnly
+#define FIXTURE_tauriOnly
+#endif
+#ifdef FIXTURE_vendoredDocs
+#define FIXTURE_vendoredPair
+#endif
+
 #if defined(FIXTURE_noLoop) || defined(FIXTURE_owned) || defined(FIXTURE_dual)
 #define MODULES MYGO "dep\tgithub.com/nsgo-dev/nsgo\tv0.8.0\n"
 #if defined(FIXTURE_noLoop)
@@ -15,6 +23,13 @@
 #define ENTRY "github.com/nsgo-dev/nsgo/internal/platform/macos.Run"
 #else
 #define ENTRY MYGO_RUN "\0github.com/nsgo-dev/nsgo/internal/platform/macos.Run"
+#endif
+#elif defined(FIXTURE_v3Logger) || defined(FIXTURE_twoMajors)
+#define MODULES MYGO "dep\tgithub.com/wailsapp/wails/v2\tv2.17.8\ndep\tgithub.com/wailsapp/wails/v3\tv3.0.0-beta.24\n"
+#ifdef FIXTURE_v3Logger
+#define ENTRY "github.com/wailsapp/wails/v2/pkg/logger.New\0" WAILS3_RUN
+#else
+#define ENTRY "github.com/wailsapp/wails/v2/pkg/application.(*Application).Run\0" WAILS3_RUN
 #endif
 #elif defined(FIXTURE_v3) || defined(FIXTURE_v3Both)
 #define MODULES MYGO "dep\tgithub.com/wailsapp/wails/v3\tv3.0.0-beta.24\n"
@@ -214,6 +229,9 @@ static const char context[] = "egui::context::Context";
 #endif
 
 int main(void) {
+#ifdef FIXTURE_vendoredDocs
+    puts("https://docs.example.org/tauri-9.9.9/src/lib.rs");
+#endif
     puts("/build/gpui-migration/Window.m");
     puts("https://example.org/egui-guide");
     puts("/images/gpui-logo.png");

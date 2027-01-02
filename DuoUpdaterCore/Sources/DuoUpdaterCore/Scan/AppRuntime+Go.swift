@@ -5,44 +5,59 @@ extension AppRuntimeDetector {
     public static let fyneModule = "fyne.io/fyne/v2"
     public static let gioModule = "gioui.org"
 
-    /// A module may supply just a helper package. Require a linked event loop
-    /// for the new frameworks and to resolve competing Go frameworks. Keep the
-    /// existing single-module MyGo and Wails paths independent of symbol layout.
     static func goRuntime(_ info: GoBuildInfo, image: RuntimeImage?) -> AppRuntime? {
-        var candidates: [AppRuntime: [String]] = [:]
+        goEntry(info, image: image)?.runtime
+    }
+
+    static func wailsVersion(_ image: RuntimeImage) -> String? {
+        guard let info = image.goBuildInfo, let entry = goEntry(info, image: image),
+              entry.runtime == .wails, let path = entry.module else { return nil }
+        return info.module(path)?.builtVersion
+    }
+
+    /// A module may supply just a helper package. Resolve linked loops by
+    /// module before grouping them by framework so a logger can't own the version.
+    private static func goEntry(
+        _ info: GoBuildInfo, image: RuntimeImage?
+    ) -> (runtime: AppRuntime, module: String?)? {
+        var candidates: [(runtime: AppRuntime, module: String, entries: [String])] = []
         if info.module(myGoModule) != nil {
-            candidates[.mygo] = ["\(myGoModule).(*Application).Run"]
+            candidates.append((.mygo, myGoModule, ["\(myGoModule).(*Application).Run"]))
         }
         for path in wailsModules where info.module(path) != nil {
-            // v1 and v3 expose a method on App. Only v2 has a package-level Run.
-            let entry: String
+            let entries: [String]
             if path.hasSuffix("/v3") {
-                entry = path + "/pkg/application.(*App).Run"
+                entries = [path + "/pkg/application.(*App).Run"]
             } else if path.hasSuffix("/v2") {
-                entry = path + ".Run"
+                // The package-level wrapper may be inlined or bypassed.
+                entries = [path + ".Run", path + "/pkg/application.(*Application).Run"]
             } else {
-                entry = path + ".(*App).Run"
+                entries = [path + ".(*App).Run"]
             }
-            candidates[.wails, default: []].append(entry)
+            candidates.append((.wails, path, entries))
         }
         if info.module(nsGoModule) != nil {
-            candidates[.nsgo] = ["\(nsGoModule)/internal/platform/macos.Run"]
+            candidates.append((.nsgo, nsGoModule, ["\(nsGoModule)/internal/platform/macos.Run"]))
         }
         if info.module(fyneModule) != nil {
-            candidates[.fyne] = ["\(fyneModule)/app.(*fyneApp).Run",
-                                 "\(fyneModule)/internal/driver/glfw.(*window).ShowAndRun"]
+            candidates.append((.fyne, fyneModule, [
+                "\(fyneModule)/app.(*fyneApp).Run", "\(fyneModule)/internal/driver/glfw.(*window).ShowAndRun",
+            ]))
         }
         if info.module(gioModule) != nil {
-            candidates[.gio] = ["\(gioModule)/app.Main", "\(gioModule)/app.osMain"]
+            candidates.append((.gio, gioModule, ["\(gioModule)/app.Main", "\(gioModule)/app.osMain"]))
         }
-        if candidates.count == 1, let only = candidates.keys.first, only == .mygo || only == .wails {
-            return only
+        // Preserve legacy single-module detection even without a function table.
+        if candidates.count == 1, let only = candidates.first, only.runtime == .mygo || only.runtime == .wails {
+            return (only.runtime, only.module)
         }
         guard !candidates.isEmpty, let image, let names = goFunctionNames(in: image) else { return nil }
-        let matches = candidates.filter { _, entries in
-            entries.contains { RuntimeComposition.contains(names, "\0" + $0 + "\0") }
+        let matches = candidates.filter { candidate in
+            candidate.entries.contains { RuntimeComposition.contains(names, "\0" + $0 + "\0") }
         }
-        return matches.count == 1 ? matches.keys.first : nil
+        guard let first = matches.first, matches.allSatisfy({ $0.runtime == first.runtime }) else { return nil }
+        // Multiple Wails loops agree on the badge but not the major version.
+        return (first.runtime, matches.count == 1 ? first.module : nil)
     }
 
     /// Go 1.18+ 64-bit little-endian pcHeader. Read just funcnametab, bounded

@@ -29,6 +29,7 @@
   "presubmit": [
     "go-framework-badges",
     "go-loop-conflicts",
+    "wails-entry-version",
     "rust-path-collisions",
     "rust-compiler-locations",
     "rust-location-ownership",
@@ -42,6 +43,9 @@
     "rust-source-alias",
     "rust-linkage-replacement",
     "tauri-version-descriptor",
+    "tauri-core-version",
+    "tauri-restored-path",
+    "tauri-cache-generation",
     "nsh-standalone",
     "framework-rescan",
     "native-ui",

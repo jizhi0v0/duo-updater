@@ -1,19 +1,9 @@
 import Foundation
 
-/// The disk half of `RuntimeVersion`'s Tauri cache — what lets the verdict a
-/// process's binary walk reaches outlive that process.
-///
-/// `RuntimeVersion.cache` (see its doc comment) already remembers an answer for
-/// the life of one process, keyed on the executable's size and modification
-/// date. That is enough for the menu-bar app, which walks a candidate's binary
-/// at most once per launch. It is not enough for `duo`: every invocation is a
-/// fresh process, so without this store `duo list` re-walks every Tauri
-/// candidate's executable on every call. Measured 2026-09-11 during review, on
-/// a 14-core M3 Max under load: a cold Tauri sweep across this machine's
-/// candidates took 400–730 ms of a 0.7–1.0 s `duo list` — a range, not a
-/// promise about any other machine's population of Tauri apps, only about how
-/// much of one `duo list` a repeated whole-binary walk can consume. This file
-/// exists to make the second and later calls skip that walk entirely.
+/// The disk half of the Tauri version cache. Each entry is bound to the
+/// executable identity observed through its open descriptor. Only the version
+/// verdict is persistent. A new process still verifies the app's framework
+/// ownership against its selected slice before granting a badge.
 ///
 /// Only `.tauri` is stored here, and that is a decision made in
 /// `RuntimeVersion.read`, not in this file — see the comment on its `cache` for
@@ -62,8 +52,9 @@ final class TauriProofStore: @unchecked Sendable {
     /// **Bump this whenever a change could alter what a PREVIOUSLY-proved
     /// bundle's verdict would come out as** — not merely a change that widens
     /// what a *newly-encountered* binary can match:
-    /// - the needle prefix or component count `RuntimeVersion.read` passes to
-    ///   `probe` for `.tauri`;
+    /// - which Mach-O records prove core ownership and the version they carry,
+    ///   including the file identity used for the decision,
+    /// - the needle prefix and component count used for raw byte inputs,
     /// - `firstVersion`'s rules: the digit run, the identifier guard, how a
     ///   component count is enforced, `isFinal`;
     /// - `probe`'s window/carry/boundary logic — `scanOverlap`, `scanChunkSize`,
@@ -72,7 +63,9 @@ final class TauriProofStore: @unchecked Sendable {
     /// One line per bump — what changed and why:
     /// - 1: baseline, introduced with the field itself.
     /// - 2: smaller binary probe windows put the seams at different offsets.
-    static let proverGeneration = 2
+    /// - 3: use the selected image's verified core locations. Older reads
+    ///   could persist a documentation version or a replacement's verdict.
+    static let proverGeneration = 3
 
     /// The on-disk shape: a generation stamp alongside the entries it stamps,
     /// so a mismatch — including the shape below, which has none at all — is a

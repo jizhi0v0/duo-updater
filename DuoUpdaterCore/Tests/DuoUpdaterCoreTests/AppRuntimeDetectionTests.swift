@@ -679,6 +679,52 @@ private func nshSourceRunner() -> AppRuntimeDetector.CStringReader {
 
 private let tauriFiles = ["/registry/tauri-2.13.1/src/webview/plugin.rs", "/registry/tauri-2.13.1/src/lib.rs"]
 
+@Test func tauriVersionBelongsToTheVerifiedCoreLocations() throws {
+    let builder = try BundleBuilder(); defer { builder.cleanUp() }
+    let bundle = try builder.app("VersionOwner")
+    let workspace = tauriFiles.map { $0.replacingOccurrences(of: "tauri-2.13.1", with: "tauri") }
+    let older = tauriFiles.map { $0.replacingOccurrences(of: "2.13.1", with: "1.6.7") }
+    let backend = "/registry/tauri-runtime-wry-2.14.0/src/lib.rs"
+    let doc = "https://docs.example.org/tauri-9.9.9/src/lib.rs"
+    for (files, version): ([String], String?) in [
+        (workspace, nil), (tauriFiles, "2.13.1"), (older + tauriFiles, nil),
+        ([older[0]] + tauriFiles, "2.13.1"), (tauriFiles + workspace, nil),
+    ] {
+        try writeLocations([doc] + files + [backend], in: bundle, linksWebKit: true)
+        #expect(detect(bundle, libraries: reader(appKit, webKit)) == .tauri)
+        #expect(RuntimeVersion.read(.tauri, bundleAt: bundle, scanningBinaries: true) == version)
+        #expect(RuntimeVersion.read(.tauri, bundleAt: bundle, scanningBinaries: false) == version)
+    }
+    // A single source from each of two versions proves neither one.
+    try writeLocations([older[0], tauriFiles[1], backend], in: bundle, linksWebKit: true)
+    #expect(detect(bundle, libraries: reader(appKit, webKit)) == .native)
+    #expect(RuntimeVersion.read(.tauri, bundleAt: bundle, scanningBinaries: true) == nil)
+}
+
+@Test func aRestoredExecutableDoesNotReviveAnInvalidReading() throws {
+    let builder = try BundleBuilder(); defer { builder.cleanUp() }
+    let registry = try builder.app("Registry"), other = try builder.app("Other")
+    let bundle = try builder.app("Link")
+    let bin = "Contents/MacOS/Stub"
+    let link = bundle.appendingPathComponent(bin)
+    try writeLocations(tauriFiles, in: registry, linksWebKit: true)
+    func point(to app: URL) throws {
+        try FileManager.default.removeItem(at: link)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: app.appendingPathComponent(bin))
+    }
+    try point(to: registry)
+    let images = AppRuntimeDetector.Images()
+    let original = try #require(images.image(at: link))
+    try point(to: other)
+    #expect(RuntimeVersion.read(.tauri, bundleAt: bundle, scanningBinaries: true, pinned: original) == nil)
+    try point(to: registry)
+    #expect(!original.isCurrent)
+    let selection = AppRuntimeDetector.Reading(runtime: .gpui, frameworks: [.appKit], binary: link)
+    let result = images.validated(selection)
+    #expect(result.runtime == nil && result.binary == nil && result.frameworks.isEmpty)
+    #expect(RuntimeVersion.read(.tauri, bundleAt: bundle, scanningBinaries: true) == "2.13.1")
+}
+
 @Test func customTauriBundlesNeedBothCratesAndWebKit() throws {
     let builder = try BundleBuilder(); defer { builder.cleanUp() }
     let bundle = try builder.app("Custom")

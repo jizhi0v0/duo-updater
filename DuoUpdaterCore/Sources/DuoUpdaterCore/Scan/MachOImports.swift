@@ -170,6 +170,13 @@ public enum MachOImports {
         return loadCommands(from: handle)
     }
 
+    /// A damaged or unreadable image must not fall through to an unstructured
+    /// version search just because its load commands could not be decoded.
+    static func hasMachOHeader(_ handle: FileHandle) -> Bool? {
+        guard let magic = read32(handle, at: 0, bigEndian: false) else { return nil }
+        return [Magic.macho64, Magic.macho32, Magic.fat, Magic.fat64].contains(magic)
+    }
+
     static func loadCommands(from handle: FileHandle) -> LoadCommands? {
         guard let magic = read32(handle, at: 0, bigEndian: false) else { return nil }
 

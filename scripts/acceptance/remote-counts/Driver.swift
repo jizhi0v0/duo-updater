@@ -2,6 +2,9 @@
 // Compiled at the end of RemoteLinuxWorkbench.swift in the acceptance app only.
 import AppKit
 
+@MainActor private var countDefaults: UserDefaults!
+private let countDomain = "local.duoupdater.acceptance.remote-counts."
+
 private actor CountTransport: RemotePackageQuerying {
     private var sessions: [[String]] = []
     private var failList = true
@@ -55,7 +58,7 @@ private struct CountSidebar: View {
 private extension RemoteLinuxWorkbenchModel {
     static func exerciseManagedSession() async throws {
         let device = Device(host: "session.invalid", identityPath: nil)
-        let model = RemoteLinuxWorkbenchModel(allowsAutomaticReads: { true })
+        let model = RemoteLinuxWorkbenchModel(defaults: countDefaults, allowsAutomaticReads: { true })
         model.devices = [device]
         let session = try InventorySessionFixture(manifest: model.manifest.get())
         let cache = LinuxInventoryCache(deviceID: device.id)
@@ -84,7 +87,7 @@ private extension RemoteLinuxWorkbenchModel {
         let fixture = SidebarFixture()
         let transport = CountTransport()
         await transport.setFailure(false)
-        let model = RemoteLinuxWorkbenchModel(now: { fixture.date }, allowsAutomaticReads: { fixture.allowed }, makeClient: { _ in transport })
+        let model = RemoteLinuxWorkbenchModel(defaults: countDefaults, now: { fixture.date }, allowsAutomaticReads: { fixture.allowed }, makeClient: { _ in transport })
         let device = Device(host: "sidebar.invalid", identityPath: nil)
         model.devices = [device]
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 420),
@@ -145,7 +148,7 @@ private extension RemoteLinuxWorkbenchModel {
         let device = Device(host: "fixture.invalid", identityPath: nil)
         let disabled = Device(host: "disabled.invalid", identityPath: nil, backgroundEnabled: false)
         func start() -> RemoteLinuxWorkbenchModel {
-            let model = RemoteLinuxWorkbenchModel(now: { date }, allowsAutomaticReads: { true }, makeClient: { _ in transport })
+            let model = RemoteLinuxWorkbenchModel(defaults: countDefaults, now: { date }, allowsAutomaticReads: { true }, makeClient: { _ in transport })
             model.devices = [device, disabled]
             return model
         }
@@ -258,7 +261,7 @@ private extension RemoteLinuxWorkbenchModel {
     }
 
     func restoreSample(_ device: Device, date: Date) throws {
-        let writer = RemoteLinuxWorkbenchModel()
+        let writer = RemoteLinuxWorkbenchModel(defaults: countDefaults)
         try writer.loadSample(device, round: 1, installed: 3, candidates: 2, unresolved: 0,
                               listDate: date, checkDate: date)
         let security = try LinuxPackageSnapshot.countSecurity()
@@ -362,7 +365,13 @@ private enum CountAcceptance {
             // Inherit the supervisor's process group for timeout cancellation.
             let arguments = [executable, language, "-AppleLanguages", "(\(language))",
                              "-AppleLocale", locale, "-ApplePersistenceIgnoreState", "YES"]
-            let environment = ["HOME=" + directory, "CFFIXED_USER_HOME=" + directory,
+            let identifier = UUID().uuidString
+            let suite = countDomain + identifier
+            defer {
+                UserDefaults.standard.removePersistentDomain(forName: suite)
+                UserDefaults.standard.synchronize()
+            }
+            let environment = ["DUO_COUNT_ID=" + identifier, "HOME=" + directory, "CFFIXED_USER_HOME=" + directory,
                                "DUO_STATE_DIR=" + directory + "/State"]
             // Seed and recover share only the isolated on-disk state.
             for phase in ["seed", "recover", "normal"] {
@@ -398,9 +407,15 @@ private enum CountAcceptance {
               Bundle.main.preferredLocalizations.first == language else {
             throw CountFailure("Expected isolated language probe")
         }
+        guard let identifier = ProcessInfo.processInfo.environment["DUO_COUNT_ID"],
+              UUID(uuidString: identifier) != nil,
+              let isolated = UserDefaults(suiteName: countDomain + identifier) else {
+            throw CountFailure("Missing isolated preferences")
+        }
+        countDefaults = isolated
         if try runRestartPhase() { return }
         guard CommandLine.arguments.last == "normal",
-              UserDefaults.standard.object(forKey: "remoteLinuxDevices") == nil else {
+              countDefaults.object(forKey: "remoteLinuxDevices") == nil else {
             throw CountFailure("Expected an isolated \(language) process with no configured hosts")
         }
         let app = NSApplication.shared

@@ -140,7 +140,7 @@ final class RemoteLinuxWorkbenchModel {
         }
     }
 
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
     private let devicesKey = "remoteLinuxDevices"
     private(set) var devices: [Device] = []
     var hostFilter: UUID? {
@@ -213,13 +213,14 @@ final class RemoteLinuxWorkbenchModel {
     private let now: () -> Date
     private let allowsAutomaticReads: @MainActor () -> Bool
 
-    init(now: @escaping () -> Date = { Date() },
+    init(defaults: UserDefaults = .standard, now: @escaping () -> Date = { Date() },
          allowsAutomaticReads: @escaping @MainActor () -> Bool = {
              Preferences.shared.checkFrequency.interval != nil && NetworkMonitor.shared.path.allowsDiscretionaryTraffic
          },
          makeClient: @escaping (RemoteLinuxClient.Destination) -> any RemotePackageQuerying = {
              RemoteLinuxClient(destination: $0)
          }) {
+        self.defaults = defaults
         self.now = now
         self.allowsAutomaticReads = allowsAutomaticReads
         self.makeClient = makeClient

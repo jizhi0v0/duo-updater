@@ -23,7 +23,7 @@ private actor InventoryTransport: RemotePackageQuerying {
 private extension RemoteLinuxWorkbenchModel {
     static func inventoryFixture() -> RemoteLinuxWorkbenchModel {
         let transport = InventoryTransport()
-        return RemoteLinuxWorkbenchModel(allowsAutomaticReads: { true }, makeClient: { _ in transport })
+        return RemoteLinuxWorkbenchModel(defaults: countDefaults, allowsAutomaticReads: { true }, makeClient: { _ in transport })
     }
 
     func exerciseInventory(_ device: Device, saved: Date, observe: (Date?) throws -> Void) throws {
@@ -51,7 +51,7 @@ private extension RemoteLinuxWorkbenchModel {
             try requireLatest(self)
             if !failed { try observe(nil) }
         }
-        let fresh = RemoteLinuxWorkbenchModel()
+        let fresh = RemoteLinuxWorkbenchModel(defaults: countDefaults)
         fresh.devices = [device]
         guard let build = try manifest.get().builds.first else { throw CountFailure("No bundled CLI") }
         fresh.prepareVerified(device, build: build, security: try LinuxPackageSnapshot.countSecurity(),
@@ -96,7 +96,7 @@ private extension RemoteLinuxWorkbenchModel {
         func restore(_ target: Device, _ peer: RemoteLinuxClient.Security, _ sources: [LinuxPackageSource],
                      expected: [String] = []) throws {
             try seed(device, "first-installed")
-            let model = RemoteLinuxWorkbenchModel()
+            let model = RemoteLinuxWorkbenchModel(defaults: countDefaults)
             model.devices = [target]
             model.rebuildPackages()
             guard model.visiblePackages.isEmpty else { throw CountFailure("Restored before verification") }

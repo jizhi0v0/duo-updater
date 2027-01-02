@@ -336,6 +336,11 @@ enum BloodRuntimeProbe {
             }
         }
         print("CASE tauri-registry-groups")
+        // These two unwrapped WebKit apps have the same four crate markers.
+        // Only the first has a complete standalone NSH runner in the later window.
+        try checkRust("tauriBeforeNSH", .nsh)
+        try checkRust("tauriBeforePartialNSH", .tauri)
+        print("CASE tauri-late-nsh")
         try checkRust("alias", .native)
         try checkRust("gpuiOnly", .gpui)
         print("CASE rust-source-alias")

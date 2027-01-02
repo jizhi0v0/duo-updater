@@ -233,7 +233,26 @@ RECORDS platform[] = { FILE_PAIR("crates/nsh-platform-macos/src/app.rs"), FILE_P
 RECORDS linkedNSH[] = { FILE_PAIR(DOC "nsh-core/src/core/mod.rs"), FILE_PAIR(DOC "nsh-core/src/lib.rs"),
                         FILE_PAIR(DOC "nsh-platform-macos/src/app.rs"), FILE_PAIR(DOC "nsh-platform-macos/src/lib.rs") };
 #endif
-#if defined(FIXTURE_standaloneNSH) || defined(FIXTURE_standaloneDocs) || defined(FIXTURE_fakePlatform) || defined(FIXTURE_fakeNSHCore)
+// The linker may reorder separate arrays. Keep a full WebKit runner and
+// the competing NSH records together, over one 64 KiB read window apart.
+// The control has identical paths and implementation, but no second line.
+#if defined(FIXTURE_tauriBeforeNSH) || defined(FIXTURE_tauriBeforePartialNSH)
+#ifdef FIXTURE_tauriBeforeNSH
+#define LATE_PAIR(path) FILE_PAIR(path)
+#else
+#define LATE_PAIR(path) LOC(path, 19), LOC(path, 19)
+#endif
+RECORDS runners[] = {
+    FILE_PAIR(BACKEND), FILE_PAIR(TAURI "webview/plugin.rs"), FILE_PAIR(TAURI "app.rs"),
+    [3000] = LATE_PAIR("crates/nsh-core/src/core/mod.rs"),
+    LATE_PAIR("crates/nsh-core/src/lib.rs"),
+    LATE_PAIR("crates/nsh-platform-macos/src/app.rs"),
+    LATE_PAIR("crates/nsh-platform-macos/src/lib.rs")
+};
+#endif
+
+#if defined(FIXTURE_standaloneNSH) || defined(FIXTURE_standaloneDocs) || defined(FIXTURE_fakePlatform) || defined(FIXTURE_fakeNSHCore) || \
+    defined(FIXTURE_tauriBeforeNSH) || defined(FIXTURE_tauriBeforePartialNSH)
 __attribute__((used,section("__TEXT,__const")))
 static const char entry[] = "run_app must be called on the main thread";
 #endif

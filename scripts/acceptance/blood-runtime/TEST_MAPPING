@@ -47,6 +47,7 @@
     "tauri-version-descriptor",
     "tauri-core-version",
     "tauri-registry-groups",
+    "tauri-late-nsh",
     "tauri-restored-path",
     "tauri-cache-generation",
     "nsh-standalone",

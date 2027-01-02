@@ -44,7 +44,7 @@ import re
 import subprocess
 import sys
 
-from check_acceptance_coverage import unique
+from check_acceptance_coverage import translated_unit, unique
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 CATALOG = REPO / "App" / "Resources" / "Localizable.xcstrings"
@@ -140,6 +140,25 @@ def keys_from_source(derived_data: pathlib.Path) -> dict[tuple[str, str], dict[s
     return found
 
 
+def translated(localization):
+    """The compiler also accepts empty strings and incomplete plural tables."""
+    if not isinstance(localization, dict) or not ("stringUnit" in localization or "variations" in localization):
+        return False
+    if "stringUnit" in localization and not translated_unit(localization["stringUnit"]):
+        return False
+    if "variations" in localization:
+        variations = localization["variations"]
+        if not isinstance(variations, dict) or not variations:
+            return False
+        for kind, forms in variations.items():
+            if not isinstance(forms, dict) or not forms or (kind == "plural" and "other" not in forms):
+                return False
+            if not all(translated(form) for form in forms.values()):
+                return False
+    substitutions = localization.get("substitutions", {})
+    return isinstance(substitutions, dict) and all(translated(sub) for sub in substitutions.values())
+
+
 def feature_coverage(source, catalogs):
     """A named table must trigger every suite that covers one of its callers."""
     owners = {}
@@ -158,8 +177,12 @@ def feature_coverage(source, catalogs):
         if catalog["sourceLanguage"] != language or not catalog["strings"]:
             yield f"{path} needs entries in the app's source language"
         for key, entry in catalog["strings"].items():
-            if set(entry.get("localizations", {})) - {language} != required:
+            locales = entry.get("localizations", {})
+            if set(locales) - {language} != required:
                 yield f"{path} needs the app's translation languages for {key!r}"
+            for lang, value in locales.items():
+                if not translated(value):
+                    yield f"{path} needs a complete translation for {key!r} in {lang}"
         callers = {file for (name, key), sites in source.items() if name == table for file in sites}
         for file in sorted(callers):
             suites = owners.get(file, set())

@@ -80,8 +80,9 @@ language before and after and check for consumers outside the compiler's
 extraction, including runtime lookups and test drivers.
 
 App CI compares the compiler's table and key pairs with each catalog and
-checks every emitted caller against the mappings. Feature entries use the
-app's translation languages. Format checks cover every table. Installation
+checks every emitted caller against the mappings. Feature entries need
+nonempty translations for all app languages other than the source,
+including plural forms and substitutions. Format checks cover every table. Installation
 and release builds check for the files the catalog compiler expects.
 
 An edit to an existing flat translated table with the same source and

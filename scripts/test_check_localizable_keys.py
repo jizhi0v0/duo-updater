@@ -92,6 +92,27 @@ class Tables(unittest.TestCase):
         self.write_table(self.feature, "Cached %@", ("en", "de"))
         self.check(0)
 
+    def test_translations_need_content_even_when_the_language_is_present(self):
+        data = json.loads(self.feature.read_text())
+        locales = data["strings"]["Cached %@"]["localizations"]
+
+        def check(value, code):
+            locales["de"] = value
+            self.feature.write_text(json.dumps(data))
+            self.check(code, "complete translation" if code else "")
+
+        unit = locales["de"]
+        for missing in [{}, {"stringUnit": {}}, {"stringUnit": {"state": "needs_review", "value": "Entwurf"}},
+                        {"stringUnit": {"state": "translated", "value": ""}},
+                        {"stringUnit": {"state": "translated", "value": "  "}}]:
+            with self.subTest(missing=missing):
+                check(missing, 1)
+        for forms, code in [({}, 1), ({"one": unit}, 1), ({"one": {}, "other": unit}, 1),
+                            ({"one": unit, "other": unit}, 0)]:
+            plural = {"variations": {"plural": forms}}
+            check(plural, code)
+            check({**unit, "substitutions": {"count": plural}}, code)
+
     @unittest.skipUnless(shutil.which("xcrun"), "Xcode string catalog compiler")
     def test_shipping_check_requires_the_compiled_feature_table_for_each_translation(self):
         verify = self.scripts / "verify-localizations.sh"

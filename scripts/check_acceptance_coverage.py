@@ -267,6 +267,11 @@ def suite_split(old, new, head, touched, shipped, policy):
     return dict(source=source, target=target, moved=missing[source])
 
 
+def translated_unit(unit):
+    return (isinstance(unit, dict) and unit.get("state") == "translated"
+            and isinstance(unit.get("value"), str) and bool(unit["value"].strip()))
+
+
 def catalog_languages(tree, path):
     """A named table isolates keys, but its language directories affect the whole bundle."""
     entry = tree.git("--literal-pathspecs", "ls-tree", "-z", tree.sha, "--", path)
@@ -287,14 +292,13 @@ def catalog_languages(tree, path):
     languages = set()
     for item in data["strings"].values():
         if (not isinstance(item, dict) or item.keys() - {"localizations", "comment", "extractionState"}
-                or not isinstance(item.get("localizations"), dict)):
+                or not isinstance(item.get("localizations"), dict) or not item["localizations"]):
             return None
         for language, value in item["localizations"].items():
             if not isinstance(value, dict) or value.keys() != {"stringUnit"}:
                 return None
             unit = value["stringUnit"]
-            if (not isinstance(unit, dict) or unit.keys() != {"state", "value"}
-                    or unit["state"] != "translated" or not isinstance(unit["value"], str)):
+            if not translated_unit(unit) or unit.keys() != {"state", "value"}:
                 return None
             languages.add(language)
     return data["sourceLanguage"], languages

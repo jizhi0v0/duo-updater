@@ -90,11 +90,13 @@ class Coverage(unittest.TestCase):
         return json.dumps(dict(data, **changes))
 
     def catalog_fixture(self):
-        self.register([NEW, STRINGS, INVENTORY])
-        self.write(NEW, 'Text("Label", tableName: "Inventory")')
-        self.write(INVENTORY, self.catalog("de", "ja"))
+        # No edit to the shared-only suite may mask a missing indirect trigger.
         self.write("scripts/acceptance/other/TEST_MAPPING", self.mapping([STRINGS, PICKER], ["existing"]))
         self.write("scripts/acceptance/other/build.sh", "test other")
+        self.base = self.commit()
+        self.register([NEW, INVENTORY])
+        self.write(NEW, 'Text("Label", tableName: "Inventory")')
+        self.write(INVENTORY, self.catalog("de", "ja"))
 
     def test_named_table_preserves_all_owner_cases_and_other_independent_triggers(self):
         self.catalog_fixture()
@@ -114,13 +116,13 @@ class Coverage(unittest.TestCase):
         self.assertEqual(self.plan()["suites"], both)
         self.base = self.git("rev-parse", "HEAD")
         self.write(STRINGS, self.catalog("de", "ja"))
-        self.assertEqual(self.plan()["suites"], both)
+        self.assertEqual(self.plan()["suites"], {"other": ["existing"]})
 
     def test_language_schema_removal_and_duplicate_table_fields_cannot_narrow_coverage(self):
         self.catalog_fixture()
         self.base = self.commit()
         for content in [self.catalog("de"), self.catalog("de", "ja", "ko"),
-                        self.catalog("de", "ja", sourceLanguage="fr"),
+                        self.catalog("de", "ja", sourceLanguage="fr"), self.catalog("de", "ja", text=""),
                         self.catalog("de", "ja", version="2.0"), self.catalog("de", "ja", newField=True),
                         self.catalog(strings={"Label": {"localizations": {"ja": {}, "de": {}}}})]:
             with self.subTest(content=content):

@@ -141,7 +141,7 @@ enum BloodRuntimeProbe {
             precondition(linked?.contains("AppKit") == true && linked?.contains("WebKit") == true)
             let tag = RuntimeTag(runtime: row.runtime!, frameworks: row.linkedFrameworks)
             let empty = RuntimeTag(runtime: runtime)
-            precondition(pixels(tag.detail).pixelsHigh > pixels(empty.detail).pixelsHigh)
+            precondition(pixels(tag.detailContent(components: [])).pixelsHigh > pixels(empty.detailContent(components: [])).pixelsHigh)
         }
         precondition(RuntimeTag.linkedLine([]) == nil)
         verify(scanner, .tauri)
@@ -179,6 +179,24 @@ enum BloodRuntimeProbe {
         verify(scanner, .electron, feed: feed)
         verify(AppScanner(locations: []), .electron, feed: feed)
         print("CASE toolkit-electron-priority")
+    }
+
+    static func checkNestedDetails(launcher: InstalledApp, inner: InstalledApp, scanner: AppScanner) throws {
+        let fm = FileManager.default
+        let outer = launcher.path.deletingLastPathComponent().appendingPathComponent("Wrapper.app", isDirectory: true)
+        try fm.copyItem(at: launcher.path, to: outer)
+        let gui = outer.appendingPathComponent("Contents/MacOS/Interface.app", isDirectory: true)
+        try fm.copyItem(at: inner.path, to: gui)
+        try fm.createDirectory(at: gui.appendingPathComponent("Contents/Frameworks/Electron Framework.framework"),
+                               withIntermediateDirectories: true)
+        precondition(launcher.linkedFrameworks == [.appKit, .webKit] && inner.linkedFrameworks == [.appKit])
+        for reader in [scanner, AppScanner(locations: [])] {
+            let row = reader.scan(bundlesAt: [outer])[0]
+            precondition(row.path == outer && row.runtime == .electron && row.linkedFrameworks == [.appKit])
+            let tag = RuntimeTag(runtime: .electron, frameworks: row.linkedFrameworks)
+            precondition(tag.detailLines(components: []) == [String(localized: "Links \("AppKit").")])
+        }
+        print("CASE nested-framework-links")
     }
 
     static func exercise(home: URL) async throws {
@@ -553,7 +571,19 @@ enum BloodRuntimeProbe {
         ] {
             let app = try sample(kind)
             precondition(app.runtime == runtime, kind)
-            precondition(RuntimeComposition.read(runtime, bundleAt: app.path).map(\.name) == components, kind)
+            let shipped = RuntimeComposition.read(runtime, bundleAt: app.path)
+            precondition(shipped.map(\.name) == components, kind)
+            if kind == "nshWeb" {
+                let tag = RuntimeTag(runtime: runtime, frameworks: app.linkedFrameworks)
+                let links = ListFormatter.localizedString(byJoining: ["AppKit", "WebKit"])
+                let ships = ListFormatter.localizedString(byJoining: ["GPUI", "WKWebView"])
+                precondition(tag.detailLines(components: shipped) == [
+                    String(localized: "Links \(links)."), String(localized: "Ships \(ships).")
+                ])
+                let combined = pixels(tag.detailContent(components: shipped))
+                precondition(combined.pixelsHigh > pixels(tag.detailContent(components: [])).pixelsHigh)
+                print("CASE linked-and-shipped")
+            }
         }
         precondition(RuntimeComposition.read(.gpui, bundleAt: rust.path).map(\.name) == ["WKWebView"])
         precondition(RuntimeComposition.read(.gpui, bundleAt: pure.path).isEmpty)
@@ -580,6 +610,7 @@ enum BloodRuntimeProbe {
         precondition(RuntimeComposition.read(.blood, bundleAt: blood.path).isEmpty)
         print("CASE native-ui")
         let native = try sample("native")
+        try checkNestedDetails(launcher: custom, inner: native, scanner: scanner)
         let partial = try sample("partial")
         precondition(native.runtime == .native && partial.runtime == .native)
         precondition(CLIRuntimeDetector.read(path: partial.path.appendingPathComponent("Contents/MacOS/blood").path) == nil)

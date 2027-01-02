@@ -99,7 +99,15 @@ struct RuntimeTag: View {
     /// hovering because a macOS tooltip waits out the system's own delay before it
     /// appears — long enough that the answer arrives after the question has been
     /// abandoned. The tooltip is still there for anyone who does hover.
-    var detail: some View {
+    private var detail: some View {
+        detailContent(components: components)
+    }
+
+    func detailLines(components: [RuntimeComponent]) -> [String] {
+        [Self.linkedLine(frameworks), Self.shipsLine(components), Self.sdkLine(buildSDK)].compactMap { $0 }
+    }
+
+    func detailContent(components: [RuntimeComponent]) -> some View {
         HStack(alignment: .top, spacing: 12) {
             RuntimeMark(runtime: runtime, size: 30)
                 .foregroundStyle(Self.tint(runtime).opacity(Self.intensity))
@@ -116,30 +124,13 @@ struct RuntimeTag: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                let linked = Self.linkedLine(frameworks)
-                let shipped = Self.shipsLine(components)
-                if let linked {
-                    Text(linked)
+                let lines = detailLines(components: components)
+                ForEach(lines.indices, id: \.self) { index in
+                    Text(lines[index])
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 2)
-                }
-                if let shipped {
-                    Text(shipped)
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, linked == nil ? 2 : 0)
-                }
-                if let sdk = Self.sdkLine(buildSDK) {
-                    Text(sdk)
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        // The same gap below the description the frameworks line
-                        // takes, whichever line comes first.
-                        .padding(.top, linked == nil && shipped == nil ? 2 : 0)
+                        .padding(.top, index == 0 ? 2 : 0)
                 }
             }
         }
@@ -157,7 +148,7 @@ struct RuntimeTag: View {
             // one section of the executable, never the whole file. Too cheap to
             // cache — `runtimeCompositionBench` measures it on every installed app.
             guard !versionLoaded, let bundle else { return }
-            (version, components) = await Task.detached(priority: .utility) {
+            (version, self.components) = await Task.detached(priority: .utility) {
                 (RuntimeVersion.read(runtime, bundleAt: bundle, scanningBinaries: true),
                  RuntimeComposition.read(runtime, bundleAt: bundle))
             }.value

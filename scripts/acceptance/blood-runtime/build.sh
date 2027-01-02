@@ -34,7 +34,7 @@ for kind in old new native partial nsh nsgo fyne gio moduleOnly cross both mygoL
         *) fixture=RuntimeFixture.c ;;
     esac
     extra=()
-    case "$kind" in custom|corePair|plainPair|wry|tauriOnly|backendOnly|noTauriVersion|tauriDocs|tauriLinks|tauriAssigned|gpuiLinks|fakeBackend|fakeCore|vendored|vendoredPair|vendoredForeign|unownedVersion|webKitMixed|tauriMixed|vendoredDocs|tauriSplit|tauriTwoPairs|tauriNewPair|tauriOldPair|tauriBeforeNSH|tauriBeforePartialNSH) extra=(-Wl,-needed_framework,WebKit) ;; esac
+    case "$kind" in nshWeb|custom|corePair|plainPair|wry|tauriOnly|backendOnly|noTauriVersion|tauriDocs|tauriLinks|tauriAssigned|gpuiLinks|fakeBackend|fakeCore|vendored|vendoredPair|vendoredForeign|unownedVersion|webKitMixed|tauriMixed|vendoredDocs|tauriSplit|tauriTwoPairs|tauriNewPair|tauriOldPair|tauriBeforeNSH|tauriBeforePartialNSH) extra=(-Wl,-needed_framework,WebKit) ;; esac
     case "$kind" in
         oldData) extra=(-Wl,-no_data_const -Wl,-no_fixup_chains) ;;
         rust|painter) extra=(-Wl,-no_fixup_chains) ;;

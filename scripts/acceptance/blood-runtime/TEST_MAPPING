@@ -27,6 +27,8 @@
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Support/RuntimeArtwork.swift"
   ],
   "presubmit": [
+    "nested-framework-links",
+    "linked-and-shipped",
     "toolkit-linked-detail",
     "toolkit-electron-priority",
     "go-framework-badges",

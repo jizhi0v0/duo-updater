@@ -2,7 +2,254 @@
 // Compiled at the end of RemoteLinuxWorkbench.swift in the acceptance app only.
 import AppKit
 
+private actor CountTransport: RemotePackageQuerying {
+    private var sessions: [[String]] = []
+    private var failList = true
+    func setFailure(_ value: Bool) { failList = value }
+    func take() -> [[String]] {
+        defer { sessions = [] }
+        return sessions
+    }
+
+    func queryManaged(
+        _ operations: [LinuxPackageOperation], manifest: LinuxCLIManifest, approval: LinuxCLISyncRequest?,
+        manualOnly: Bool,
+        verified: @escaping @Sendable (LinuxCLIManifest.Build, RemoteLinuxClient.Security, [LinuxPackageSource]) async -> Void,
+        missingInventory: @escaping @Sendable () async -> Set<String>,
+        receive: @escaping @Sendable (String, LinuxPackageOperation, Result<LinuxPackageSnapshot, any Error>) async -> Void
+    ) async throws {
+        guard let build = manifest.builds.first, manualOnly else { throw CountFailure("Missing managed query") }
+        await verified(build, try LinuxPackageSnapshot.countSecurity(), [.legacy])
+        let reads = try await RemoteLinuxClient.countQueries(operations: operations, failList: failList,
+                                                             missing: missingInventory, receive: receive)
+        sessions.append(reads)
+    }
+}
+
+@MainActor @Observable
+private final class SidebarFixture {
+    var visible = true
+    var appeared = false
+    var date = Date(timeIntervalSince1970: 1_700_000_000)
+}
+
+private struct CountSidebar: View {
+    let fixture: SidebarFixture
+    let model: RemoteLinuxWorkbenchModel
+    @FocusState private var focus: WorkbenchWindowView.SidebarTab?
+
+    var body: some View {
+        if fixture.visible {
+            RemoteLinuxSidebar(model: model, packages: model.visiblePackages, searchText: "",
+                               collapsed: .constant([]), selection: .constant(nil), focus: $focus,
+                               addingHost: .constant(false))
+                .onAppear { fixture.appeared = true }
+                .onDisappear { fixture.appeared = false }
+        } else {
+            Text(verbatim: "Other tab")
+        }
+    }
+}
+
 private extension RemoteLinuxWorkbenchModel {
+    static func exerciseSidebar() async throws {
+        let fixture = SidebarFixture()
+        let transport = CountTransport()
+        await transport.setFailure(false)
+        let model = RemoteLinuxWorkbenchModel(now: { fixture.date }, makeClient: { _ in transport })
+        let device = Device(host: "sidebar.invalid", identityPath: nil)
+        model.devices = [device]
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 420),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.identifier = .init(WorkbenchWindowView.windowID)
+        window.contentView = NSHostingView(rootView: CountSidebar(fixture: fixture, model: model))
+        window.orderFront(nil)
+        defer { window.close() }
+        func settle() async throws {
+            let deadline = Date().addingTimeInterval(2)
+            while fixture.appeared != fixture.visible && Date() < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            guard fixture.appeared == fixture.visible else { throw CountFailure("Sidebar did not transition") }
+            await model.finishReads()
+        }
+        func focus(_ window: NSWindow) {
+            NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+        }
+        try await settle()
+        guard await transport.take() == [["list"]] else { throw CountFailure("Entering Remote missed inventory") }
+        fixture.date.addTimeInterval(60)
+        focus(NSWindow())
+        guard model.queryRound == 1 else { throw CountFailure("Another window triggered SSH") }
+        focus(window)
+        focus(window)
+        await model.finishReads()
+        guard await transport.take() == [["list"]] else { throw CountFailure("Wrong workbench focus count") }
+        fixture.visible = false
+        try await settle()
+        fixture.date.addTimeInterval(60)
+        focus(window)
+        guard model.queryRound == 2 else { throw CountFailure("Hidden Remote tab triggered SSH") }
+        let previous = Preferences.shared.checkFrequency
+        Preferences.shared.checkFrequency = .manual
+        defer { Preferences.shared.checkFrequency = previous }
+        fixture.visible = true
+        try await settle()
+        focus(window)
+        guard model.queryRound == 2 else { throw CountFailure("Manual-only preference triggered SSH") }
+        Preferences.shared.checkFrequency = previous
+        focus(window)
+        await model.finishReads()
+        guard await transport.take() == [["list"]] else { throw CountFailure("Reopened Remote missed focus") }
+        model.remove(device)
+    }
+
+
+    func finishReads() async {
+        let reads = tasks.values.map(\.task)
+        for task in reads { await task.value }
+    }
+
+    static func exerciseSchedule() async throws {
+        let transport = CountTransport()
+        var date = Date(timeIntervalSince1970: 1_700_000_000)
+        let device = Device(host: "fixture.invalid", identityPath: nil)
+        let disabled = Device(host: "disabled.invalid", identityPath: nil, backgroundEnabled: false)
+        func start() -> RemoteLinuxWorkbenchModel {
+            let model = RemoteLinuxWorkbenchModel(now: { date }, makeClient: { _ in transport })
+            model.devices = [device, disabled]
+            return model
+        }
+        let first = start()
+        var events = [RefreshLaneEvent]()
+        first.lane.onEvent = { events.append($0) }
+        for trigger in [RefreshTrigger.workbenchOpen, .workbenchFocus, .popoverOpen] {
+            await first.lane.handle(trigger)
+            guard events.contains(.decided(trigger, runs: false)), first.queryRound == 0 else {
+                throw CountFailure("Global refresh scheduled a remote query")
+            }
+        }
+        first.backgroundCheck()
+        first.refreshVisibleInventory()
+        await first.finishReads()
+        guard await transport.take() == [["check", "list"]],
+              first.results[device.id]?.sources["apt"]?.errors[.list] != nil else {
+            throw CountFailure("Expected a single session and a failed list after check")
+        }
+        await transport.setFailure(false)
+        date.addTimeInterval(120)
+        let next = start()
+        next.refreshVisibleInventory()
+        next.backgroundCheck()
+        await next.finishReads()
+        guard await transport.take() == [["check"]], next.visiblePackages.isEmpty else {
+            throw CountFailure("Restart retried a failed list")
+        }
+        next.refresh(device)
+        await next.finishReads()
+        let manual = await transport.take()
+        guard manual.count == 1, manual.first?.sorted() == ["check-retryable", "list-retryable"],
+              next.visiblePackages.count == 2 else { throw CountFailure("Manual recovery failed") }
+        let restored = start()
+        date.addTimeInterval(59)
+        restored.refreshVisibleInventory()
+        guard restored.tasks.isEmpty else { throw CountFailure("Throttling did not survive restart") }
+        date.addTimeInterval(1)
+        restored.backgroundCheck()
+        await restored.finishReads()
+        guard await transport.take() == [["check"]], restored.visiblePackages.count == 2 else {
+            throw CountFailure("Cached list triggered a query")
+        }
+        let second = Device(host: "second.invalid", identityPath: nil)
+        restored.devices.append(second)
+        restored.hostFilter = device.id
+        guard restored.beginInspection(device) else { throw CountFailure("Cannot begin inspection") }
+        restored.refreshVisibleInventory()
+        guard restored.tasks.isEmpty else { throw CountFailure("Ignored scope or inspection") }
+        restored.endInspection(device)
+        restored.refreshVisibleInventory()
+        restored.refreshVisibleInventory()
+        guard Set(restored.tasks.keys) == [device.id] else { throw CountFailure("Wrong foreground host") }
+        await restored.finishReads()
+        guard await transport.take() == [["list"]], restored.results[device.id]?.sources["apt"]?.snapshots[.check] != nil
+        else { throw CountFailure("Expected list only at 60 seconds, retaining the last check") }
+        restored.hostFilter = nil
+        restored.refreshVisibleInventory()
+        guard Set(restored.tasks.keys) == [second.id] else { throw CountFailure("Expected independent throttling") }
+        await restored.finishReads()
+        guard await transport.take() == [["list"]] else { throw CountFailure("Unexpected foreground reads") }
+        date.addTimeInterval(60)
+        restored.hostFilter = device.id
+        await transport.setFailure(true)
+        restored.refreshVisibleInventory()
+        await restored.finishReads()
+        guard await transport.take() == [["list"]], restored.visiblePackages.count == 2,
+              restored.results[device.id]?.sources["apt"]?.errors[.list] != nil,
+              restored.results[device.id]?.sources["apt"]?.snapshots[.check] != nil else {
+            throw CountFailure("Failed foreground list lost the previous result")
+        }
+        date.addTimeInterval(60)
+        restored.refreshVisibleInventory()
+        guard restored.tasks.isEmpty else { throw CountFailure("Foreground failure retried") }
+        await transport.setFailure(false)
+        let third = Device(host: "third.invalid", identityPath: nil)
+        let fill = start()
+        fill.devices = [third]
+        fill.backgroundCheck()
+        await fill.finishReads()
+        guard await transport.take() == [["check", "list"]], fill.visiblePackages.count == 2 else {
+            throw CountFailure("Missing background inventory")
+        }
+        fill.refreshVisibleInventory()
+        guard fill.tasks.isEmpty else { throw CountFailure("Background fill did not throttle foreground") }
+        let restart = start()
+        restart.devices = [third]
+        date.addTimeInterval(60)
+        restart.backgroundCheck()
+        await restart.finishReads()
+        guard await transport.take() == [["check"]], restart.visiblePackages.count == 2 else {
+            throw CountFailure("Automatic inventory lost across restart")
+        }
+        restart.remove(third)
+        restored.remove(second)
+        restored.remove(device)
+        restored.remove(disabled)
+    }
+
+    func restoreSample(_ device: Device, date: Date) throws {
+        let writer = RemoteLinuxWorkbenchModel()
+        try writer.loadSample(device, round: 1, installed: 3, candidates: 2, unresolved: 0,
+                              listDate: date, checkDate: date)
+        let security = try LinuxPackageSnapshot.countSecurity()
+        writer.results[device.id]?.cli?.security = security
+        writer.saveInventory(device, round: 1)
+        guard let build = try manifest.get().builds.first else { throw CountFailure("No bundled CLI") }
+        devices = [device]
+        results = [:]
+        rebuildPackages()
+        guard visiblePackages.isEmpty else { throw CountFailure("Inventory visible before verification") }
+        prepareVerified(device, build: build, security: security, sources: [.legacy], operations: [.check])
+        guard results[device.id]?.sources["apt"]?.pending == [.check],
+              results[device.id]?.sources["apt"]?.snapshots[.check] == nil else {
+            throw CountFailure("Restored an update result or changed the background query")
+        }
+        let check = LinuxPackageSnapshot.countSample(operation: .check, count: 0, unresolved: 0, receivedAt: Date())
+        results[device.id]?.sources["apt"]?.receive(.check, round: 1, outcome: .success(check))
+        rebuildPackages()
+        guard Set(visiblePackages.map(\.row.name)) == ["pkg-0", "pkg-1", "pkg-2"],
+              visiblePackages.allSatisfy({ $0.row.candidateVersion == nil && $0.device.id == device.id }) else {
+            throw CountFailure("Empty check lost inventory or retained stale candidates")
+        }
+    }
+
+    func changePeer(_ device: Device) throws {
+        guard let build = try manifest.get().builds.first else { throw CountFailure("No bundled CLI") }
+        prepareVerified(device, build: build, security: try LinuxPackageSnapshot.countSecurity(key: "changed"),
+                        sources: [.legacy], operations: [.check])
+        guard visiblePackages.isEmpty else { throw CountFailure("Peer inherited previous inventory") }
+    }
+
     func beginRefresh(_ device: Device) {
         results[device.id]?.prepare([.legacy], operations: [.list, .check])
     }
@@ -238,6 +485,27 @@ private enum CountAcceptance {
             if number == 1 { try check(name, installed: 2, candidates: 1) }
             if before == failures.count { print("CASE \(prefix)-\(name)") }
         }
+        var schedule: Result<Void, any Error>?
+        Task { @MainActor in
+            do {
+                try await RemoteLinuxWorkbenchModel.exerciseSchedule()
+                try await RemoteLinuxWorkbenchModel.exerciseSidebar()
+                schedule = .success(())
+            } catch { schedule = .failure(error) }
+        }
+        let deadline = Date().addingTimeInterval(8)
+        while schedule == nil && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.04)) }
+        guard let schedule else { throw CountFailure("Schedule did not finish") }
+        try schedule.get()
+        let saved = Date(timeIntervalSince1970: 1_700_000_000)
+        try model.restoreSample(device, date: saved)
+        let cached = (english ? "Cached inventory · " : "已缓存列表 · ") + saved.formatted()
+        let restored = try visibleText(in: window, containing: Label(.summary, cached))
+        guard restored.matches(Label(.summary, noUpdates)) else { throw CountFailure("Missing fresh check") }
+        try model.changePeer(device)
+        let prompt = english ? "Refresh to load installed packages" : "刷新以加载已安装的软件包"
+        _ = try visibleText(in: window, containing: Label(.summary, prompt), excluding: cached)
+        print("CASE \(prefix)-inventory")
         if !failures.isEmpty { throw CountFailure(failures.joined(separator: "\n")) }
     }
 

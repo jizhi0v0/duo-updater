@@ -60,10 +60,35 @@ for mode in GoHost DYNAMIC ChromeReference CefReference ChromeLoader CefLoader C
 done
 "${compiler[@]}" -dynamiclib -DNOTES_PLUGIN -install_name @rpath/Renamed.framework/Renamed \
     "$desktop" -o "$stage/desktop/Notes.dylib"
+"${compiler[@]}" -dynamiclib -DNOTES_PLUGIN -DNOTES_IMPORT -install_name @rpath/Renamed.framework/Renamed \
+    -Wl,-rpath,@loader_path/.. "$desktop" "$stage/desktop/libUnrelated.dylib" -o "$stage/desktop/NotesImport.dylib"
+"${compiler[@]}" -dynamiclib -DNOTES_PLUGIN -DNOTES_ENTRY -install_name @rpath/Renamed.framework/Renamed \
+    "$desktop" -o "$stage/desktop/NotesEntry.dylib"
+"${launcher[@]}" -DNOTES_LOADER -DLOOKUP_ELECTRON -o "$stage/desktop/NotesElectron"
 "${launcher[@]}" -DNOTES_LOADER -o "$stage/desktop/Notes"
+"${launcher[@]}" -DNOTES_PATH -o "$stage/desktop/NotesPath"
+# These Intel-only fixtures are scanned on disk. They do not require Rosetta.
+intel=(clang -O2 -arch x86_64 -mmacosx-version-min=15.0 "$desktop")
+"${intel[@]}" -Wl,-needed_framework,AppKit -DNOTES_LOADER -o "$stage/desktop/IntelNotes"
+"${intel[@]}" -Wl,-needed_framework,AppKit -DNOTES_LOADER -DLOOKUP_ELECTRON -o "$stage/desktop/IntelElectron"
+"${intel[@]}" -dynamiclib -DNOTES_PLUGIN -DNOTES_ENTRY -install_name @rpath/Renamed.framework/Renamed \
+    -o "$stage/desktop/IntelNotes.dylib"
+"${compiler[@]}" -dynamiclib -DPARTIAL_CEF -install_name "@rpath/Chromium Embedded Framework.framework/Chromium Embedded Framework" \
+    "$desktop" -o "$stage/desktop/PartialCef.dylib"
+"${launcher[@]}" -DDYNAMIC -DCOMPUTED -o "$stage/desktop/Computed"
+"${launcher[@]}" -DChromeLoader -DDUAL_LOOKUP -o "$stage/desktop/DualLookup"
+"${launcher[@]}" -DChromeLoader -DDUAL_LOOKUP -DLINKED_CHROME "$standard" \
+    "$stage/desktop/Browser Framework.dylib" -o "$stage/desktop/LinkedChrome"
 "${launcher[@]}" -DChromeLoader -DNOISY -o "$stage/desktop/NoisyChrome"
 "${launcher[@]}" -DDYNAMIC -DNOISY -o "$stage/desktop/NoisyElectron"
 "${launcher[@]}" -DCefSplit -DPRIVATE_CEF -o "$stage/desktop/PrivateCef"
+"${launcher[@]}" -DCefSplit -DPRIVATE_CEF -DPREFIXED_ROOT -o "$stage/desktop/PrefixedCef"
+"${launcher[@]}" -DCefSplit -DPRIVATE_CEF -DPREFIXED_ROOT -DUNUSED_ROOT -o "$stage/desktop/UnusedCef"
+"${launcher[@]}" -DCefLoader -DCHROME_FALLBACK -o "$stage/desktop/ChromeFallback"
+"${launcher[@]}" -DCefLoader -DCEF_NOTES -o "$stage/desktop/CefNotes"
+"${compiler[@]}" -dynamiclib -DCHROME_ONLY \
+    -install_name "@rpath/Chromium Embedded Framework.framework/Chromium Embedded Framework" \
+    "$desktop" -o "$stage/desktop/ChromeOnly.dylib"
 "${launcher[@]}" -DCefSplit -DAMBIGUOUS_CEF -o "$stage/desktop/AmbiguousCef"
 "${compiler[@]}" -dynamiclib -DENGINE '-DVERSION="41.4.1"' '-DCHROME_VERSION="153.0.8000.10"' \
     -install_name "@rpath/Chromium Embedded Framework.framework/Chromium Embedded Framework" \

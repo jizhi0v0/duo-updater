@@ -73,32 +73,86 @@ struct MachO {
         return header + body + payload
     }
 
-    /// Two imported loader functions, with separate C-string and constant sections.
-    static func loader(strings: [String], constants: Data = Data()) -> Data {
+    enum LookupForm { case page, relative, intel }
+
+    /// A non-executable fixture with literal dlsym arguments. Pass lookups to leave
+    /// diagnostic literals unused, or padding to put a call across a read boundary.
+    static func loader(
+        strings: [String], constants: Data = Data(), lookups: [String]? = nil,
+        form: LookupForm = .page, padding: Int = 0, secondStub: UInt32 = 1
+    ) -> Data {
         let libraries = image([.loadDylib(DesktopFixture.appKit), .loadDylib("/usr/lib/libSystem.B.dylib")])
         var body = Data(libraries.dropFirst(32))
-        let cstrings = Data((strings.joined(separator: "\0") + "\0").utf8)
-        let symbols = Data("\0_dlopen\0_dlsym\0".utf8)
-        let offset = UInt32(libraries.count + 72 + 160 + 24)
-        let symbolOffset = offset + UInt32(cstrings.count + constants.count)
-        body.le(0x19, 232)
-        body.append(Data(count: 56))
-        body.le(2, 0)
-        func section(_ name: String, at start: UInt32, size: Int) {
-            for field in [name, "__TEXT"] {
-                body.append(contentsOf: field.utf8)
-                body.append(Data(count: 16 - field.utf8.count))
-            }
-            body.le(0, 0, UInt32(size), 0, start, 0, 0, 0, 0, 0, 0, 0)
+        let names = lookups ?? strings.filter { !$0.isEmpty && !$0.contains("/") }
+        var cstrings = Data()
+        var offsets = [String: UInt32]()
+        for string in strings {
+            offsets[string] = UInt32(cstrings.count)
+            cstrings.append(contentsOf: (string + "\0").utf8)
         }
-        section("__cstring", at: offset, size: cstrings.count)
-        section("__const", at: offset + UInt32(cstrings.count), size: constants.count)
-        body.le(2, 24, symbolOffset, 2, symbolOffset + 32, UInt32(symbols.count))
-        var header = Data()
-        header.le(0xfeed_facf, 0x0100_000c, 0, 2, 4, UInt32(body.count), 0, 0)
-        var image = header + body + cstrings + constants
-        image.le(1, 0x0200_0001, 0, 0, 9, 0x0200_0001, 0, 0)
-        return image + symbols
+        // LC_SEGMENT_64 with four sections, LC_SYMTAB and LC_DYSYMTAB.
+        let segmentSize: UInt32 = 72 + 4 * 80
+        let text = UInt32(libraries.count) + segmentSize + 24 + 80
+        let stubs = text + UInt32(padding + names.count * 12 + 4)
+        let pool = stubs + 24
+        let arrays = pool + UInt32(cstrings.count)
+        let symbolOffset = (arrays + UInt32(constants.count) + 7) & ~7
+        let symbols = Data("\0_dlopen\0_dlsym\0".utf8)
+        func field(_ name: String) {
+            body.append(contentsOf: name.utf8)
+            body.append(Data(count: 16 - name.utf8.count))
+        }
+        body.le(0x19, segmentSize)
+        field("__TEXT")
+        body.le(0, 1, 0x4000, 0, 0, 0, symbolOffset, 0, 5, 5, 4, 0)
+        func section(_ name: String, at start: UInt32, size: UInt32, alignment: UInt32 = 0,
+                     flags: UInt32 = 0, stubSize: UInt32 = 0) {
+            field(name)
+            field("__TEXT")
+            body.le(start, 1, size, 0, start, alignment, 0, 0, flags, 0, stubSize, 0)
+        }
+        section("__text", at: text, size: stubs - text, alignment: 2, flags: 0x8000_0400)
+        section("__stubs", at: stubs, size: 24, alignment: 2, flags: 0x8000_0408, stubSize: 12)
+        section("__cstring", at: pool, size: UInt32(cstrings.count), flags: 2)
+        section("__const", at: arrays, size: UInt32(constants.count))
+        body.le(2, 24, symbolOffset, 2, symbolOffset + 40, UInt32(symbols.count))
+        body.le(0xb, 80, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, symbolOffset + 32, 2, 0, 0, 0, 0)
+        var file = Data()
+        let cpu: UInt32 = form == .intel ? 0x0100_0007 : 0x0100_000c
+        file.le(0xfeed_facf, cpu, 0, 2, 5, UInt32(body.count), 0x80, 0)
+        file.append(body)
+        file.append(Data(count: padding))
+        for name in names {
+            let address = pool + offsets[name]!
+            let pc = UInt32(file.count)
+            switch form {
+            case .page:
+                // ADRP X1, page(name); ADD X1, X1, offset(name)
+                let page = (address >> 12) - (pc >> 12)
+                file.le(0x9000_0001 | ((page & 3) << 29) | ((page >> 2) << 5),
+                        0x9100_0021 | ((address & 0xfff) << 10))
+            case .relative:
+                // ADR X21, name; MOV X1, X21
+                let delta = address - pc
+                file.le(0x1000_0015 | ((delta & 3) << 29) | ((delta >> 2) << 5), 0xaa15_03e1)
+            case .intel:
+                // LEA name(%rip), %rsi; CALL second stub
+                file.append(contentsOf: [0x48, 0x8d, 0x35])
+                file.le(address - pc - 7)
+                file.append(0xe8)
+                file.le(stubs - pc)
+                continue
+            }
+            file.le(0x9400_0000 | ((stubs + 12 - UInt32(file.count)) >> 2))
+        }
+        file.le(0xd65f_03c0) // RET
+        file.append(Data(count: 24)) // Only the indirect symbol table identifies the stubs.
+        file.append(cstrings)
+        file.append(constants)
+        file.append(Data(count: Int(symbolOffset) - file.count))
+        file.le(1, 0x0200_0001, 0, 0, 9, 0x0200_0001, 0, 0)
+        file.le(0, secondStub) // _dlopen, normally _dlsym
+        return file + symbols
     }
 
     /// A universal file of the given thin images, each paired with its CPU type.

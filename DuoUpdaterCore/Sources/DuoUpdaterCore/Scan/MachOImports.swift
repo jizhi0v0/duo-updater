@@ -38,6 +38,7 @@ public enum MachOImports {
     private enum LoadCommand {
         static let rpath: UInt32 = 0x8000_001c
         static let symtab: UInt32 = 0x0000_0002
+        static let dysymtab: UInt32 = 0x0000_000b
         static let loadDylib: UInt32 = 0x0000_000c
         static let loadWeakDylib: UInt32 = 0x8000_0018
         static let reexportDylib: UInt32 = 0x8000_001f
@@ -125,13 +126,16 @@ public enum MachOImports {
         /// Match only undefined external symbols and keep their library ordinal.
         /// A matching name in a string, local definition or sibling library is
         /// not an import from the selected framework.
-        func imports(at url: URL, matching names: Set<String>) -> [String: Set<String>] {
+        func imports(
+            at url: URL, matching names: Set<String>, symbol: ((String, Int) -> Void)? = nil
+        ) -> [String: Set<String>] {
             guard let symbols else { return [:] }
             var result: [String: Set<String>] = [:]
             // N_UNDF | N_EXT
-            forEachSymbol(at: url, matching: names, type: 1) { name, ordinal in
+            forEachSymbol(at: url, matching: names, type: 1) { name, ordinal, index in
                 guard ordinal > 0, ordinal <= symbols.libraries.count, ordinal < 0xfe else { return }
                 result[name, default: []].insert(symbols.libraries[ordinal - 1])
+                symbol?(name, index)
             }
             return result
         }
@@ -142,12 +146,12 @@ public enum MachOImports {
         func definitions(at url: URL, matching names: Set<String>) -> Set<String> {
             var result = Set<String>()
             // N_SECT | N_EXT
-            forEachSymbol(at: url, matching: names, type: 0x0f) { name, _ in result.insert(name) }
+            forEachSymbol(at: url, matching: names, type: 0x0f) { name, _, _ in result.insert(name) }
             return result
         }
 
         private func forEachSymbol(
-            at url: URL, matching names: Set<String>, type: UInt8, visit: (String, Int) -> Void
+            at url: URL, matching names: Set<String>, type: UInt8, visit: (String, Int, Int) -> Void
         ) {
             guard let symbols, let file = try? FileHandle(forReadingFrom: url) else { return }
             defer { try? file.close() }
@@ -165,7 +169,7 @@ public enum MachOImports {
                 guard let name = data.cString(from: Int(index), upTo: min(data.count, Int(index) + limit)),
                       names.contains(name), Int(index) + name.utf8.count < data.count,
                       data[Int(index) + name.utf8.count] == 0 else { continue }
-                visit(name, Int(table[offset + 7]))
+                visit(name, Int(table[offset + 7]), offset / 16)
             }
         }
 
@@ -179,6 +183,10 @@ public enum MachOImports {
         let entries: FileRange
         let strings: FileRange
         let libraries: [String]
+        let slice: UInt64
+        let indirect: FileRange?
+        let stubIndex: UInt32
+        let stubSize: UInt32
     }
 
     /// One `section_64` header: its segment and section names (each at most 16
@@ -190,7 +198,14 @@ public enum MachOImports {
         /// zero-fill section, which has no bytes in the file.
         public let range: FileRange
 
+        let address: UInt64
+
         public init(segment: String, name: String, range: FileRange) {
+            self.init(segment: segment, name: name, range: range, address: 0)
+        }
+
+        init(segment: String, name: String, range: FileRange, address: UInt64) {
+            self.address = address
             self.segment = segment
             self.name = name
             self.range = range
@@ -342,6 +357,8 @@ public enum MachOImports {
         var libraries: [String] = []
         var runPaths: [String] = []
         var symbolRanges: (FileRange, FileRange)?
+        var indirect: FileRange?
+        var stubIndex: UInt32 = 0, stubSize: UInt32 = 0
         var sdks: [BuildSDK] = []
         var goBuildInfo: FileRange?
         var sections: [Section] = []
@@ -373,6 +390,9 @@ public enum MachOImports {
                       let offset = region.u32(at: cursor + 8), offset >= 12, offset < size,
                       let path = region.cString(from: cursor + Int(offset), upTo: cursor + Int(size)) {
                 runPaths.append(path)
+            } else if cmd == LoadCommand.dysymtab, is64Bit, size >= 80,
+                      let offset = region.u32(at: cursor + 56), let count = region.u32(at: cursor + 60) {
+                indirect = FileRange(offset: sliceOffset + UInt64(offset), size: 4 * UInt64(count))
             } else if cmd == LoadCommand.symtab, is64Bit, size >= 24,
                       let symoff = region.u32(at: cursor + 8), let nsyms = region.u32(at: cursor + 12),
                       let stroff = region.u32(at: cursor + 16), let strsize = region.u32(at: cursor + 20) {
@@ -391,11 +411,17 @@ public enum MachOImports {
                       let found = segmentSections(in: region, segmentAt: cursor, size: Int(size)) {
                 // A section's `offset` counts from the start of its own slice,
                 // not of the file.
-                for section in found {
+                for (index, section) in found.enumerated() {
+                    if section.segment == "__TEXT", section.name == "__stubs" {
+                        let base = cursor + 72 + index * 80
+                        stubIndex = region.u32(at: base + 68) ?? 0
+                        stubSize = region.u32(at: base + 72) ?? 0
+                    }
                     let placed = Section(
                         segment: section.segment, name: section.name,
                         range: FileRange(offset: section.offset == 0 ? 0 : sliceOffset + section.offset,
-                                         size: section.size))
+                                         size: section.size),
+                        address: section.address)
                     sections.append(placed)
                     // By name alone and in whichever segment holds it, as Go's own
                     // `debug/buildinfo` looks it up (`machoExe.DataStart`, Go
@@ -410,7 +436,9 @@ public enum MachOImports {
         return LoadCommands(dylibs: names, buildSDK: BuildSDK.preferred(among: sdks),
                             goBuildInfo: goBuildInfo, sections: sections, runPaths: runPaths,
                             symbols: symbolRanges.map {
-                                SymbolTable(entries: $0.0, strings: $0.1, libraries: libraries)
+                                SymbolTable(entries: $0.0, strings: $0.1, libraries: libraries,
+                                            slice: sliceOffset, indirect: indirect,
+                                            stubIndex: stubIndex, stubSize: stubSize)
                             })
     }
 
@@ -423,7 +451,7 @@ public enum MachOImports {
     /// its sections are skipped rather than half-read.
     private static func segmentSections(
         in region: Data, segmentAt start: Int, size: Int
-    ) -> [(segment: String, name: String, offset: UInt64, size: UInt64)]? {
+    ) -> [(segment: String, name: String, offset: UInt64, size: UInt64, address: UInt64)]? {
         let segmentHeader = 72, sectionHeader = 80
         guard size >= segmentHeader, let count = region.u32(at: start + 64),
               segmentHeader + Int(count) * sectionHeader <= size
@@ -433,14 +461,13 @@ public enum MachOImports {
             let raw = region[from..<region.index(from, offsetBy: 16)].prefix { $0 != 0 }
             return String(decoding: raw, as: UTF8.self)
         }
-        var found: [(segment: String, name: String, offset: UInt64, size: UInt64)] = []
+        var found: [(segment: String, name: String, offset: UInt64, size: UInt64, address: UInt64)] = []
         for index in 0..<Int(count) {
             let section = start + segmentHeader + index * sectionHeader
-            guard let low = region.u32(at: section + 40), let high = region.u32(at: section + 44),
+            guard let address = region.u64(at: section + 32), let size = region.u64(at: section + 40),
                   let offset = region.u32(at: section + 48)
             else { continue }
-            found.append((name(at: section + 16), name(at: section), UInt64(offset),
-                          UInt64(high) << 32 | UInt64(low)))
+            found.append((name(at: section + 16), name(at: section), UInt64(offset), size, address))
         }
         return found
     }
@@ -481,6 +508,11 @@ private extension Data {
         }
     }
 
+    func u64(at offset: Int) -> UInt64? {
+        guard offset >= 0, offset + 8 <= count else { return nil }
+        return withUnsafeBytes { $0.loadUnaligned(fromByteOffset: offset, as: UInt64.self).littleEndian }
+    }
+
     /// NUL-terminated string starting at `offset`, never reading past `limit`.
     /// An unterminated run to `limit` is still a valid `lc_str` — the pad bytes at
     /// the end of the command are the terminator.
@@ -491,5 +523,138 @@ private extension Data {
         let bytes = self[start..<end].prefix { $0 != 0 }
         guard !bytes.isEmpty else { return nil }
         return String(decoding: bytes, as: UTF8.self)
+    }
+}
+
+extension MachOImports.LoadCommands {
+    enum LoaderCall { case open, symbol }
+
+    struct LoaderArguments {
+        var names = Set<String>()
+        var paths = Set<String>()
+    }
+
+    /// For direct calls to the loader stubs, read the literal passed as the
+    /// first argument of dlopen or the second argument of dlsym. Diagnostics
+    /// can contain exactly the same strings without using them as arguments.
+    func loaderArguments(
+        at url: URL, imports: [Int: LoaderCall], strings: Data, constants: Data?, matching names: Set<String>
+    ) -> LoaderArguments? {
+        guard !imports.isEmpty, let file = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? file.close() }
+        guard let symbols, let indirect = symbols.indirect,
+              let stubs = section("__TEXT", "__stubs"), let text = section("__TEXT", "__text"),
+              let pool = section("__TEXT", "__cstring"), pool.range.size == strings.count,
+              let cpu = MachOImports.read32(file, at: symbols.slice + 4, bigEndian: false),
+              cpu == 0x0100_000c || cpu == 0x0100_0007,
+              symbols.stubSize > 0, stubs.range.size <= 1 << 20,
+              stubs.range.size % UInt64(symbols.stubSize) == 0,
+              text.range.size > 0, text.range.size <= 64 << 20,
+              [text, pool, stubs].allSatisfy({ $0.address < 1 << 56 && $0.range.offset > symbols.slice })
+        else { return nil }
+
+        // LC_DYSYMTAB maps each stub slot to an nlist index. Match only
+        // undefined external symbols whose library ordinals were validated.
+        let start = 4 * UInt64(symbols.stubIndex)
+        let bytes = 4 * (stubs.range.size / UInt64(symbols.stubSize))
+        guard bytes > 0, bytes <= 256 << 10, start + bytes <= indirect.size,
+              let table = MachOImports.read(file, at: indirect.offset + start, count: Int(bytes)),
+              table.count == bytes else { return nil }
+        var calls: [Int: LoaderCall] = [:]
+        for i in stride(from: 0, to: table.count, by: 4) {
+            if let index = table.u32(at: i), let call = imports[Int(index)] {
+                calls[Int(stubs.address) + i / 4 * Int(symbols.stubSize)] = call
+            }
+        }
+        guard !calls.isEmpty else { return nil }
+        let arrays = section("__TEXT", "__const")
+        var result = LoaderArguments()
+        func record(_ call: LoaderCall, _ address: Int) {
+            func literal(_ section: MachOImports.Section, _ data: Data, limit: Int) -> String? {
+                guard address >= 0, UInt64(address) >= section.address else { return nil }
+                let i = address - Int(section.address)
+                guard i < data.count, let end = data[i..<min(i + limit, data.count)].firstIndex(of: 0), end > i else {
+                    return nil
+                }
+                return String(data: data[i..<end], encoding: .utf8)
+            }
+            switch call {
+            case .symbol:
+                if let name = literal(pool, strings, limit: 64), names.contains(name) { result.names.insert(name) }
+            case .open:
+                var path = literal(pool, strings, limit: Int(PATH_MAX))
+                if path == nil, let arrays, let constants { path = literal(arrays, constants, limit: Int(PATH_MAX)) }
+                if let path { result.paths.insert(path) }
+            }
+        }
+
+        // Read a bounded window at a time. Retain the preceding five ARM
+        // instructions or the remainder of an x86 LEA/MOV/CALL across a seam.
+        let count = Int(text.range.size)
+        let step = 256 << 10
+        for start in stride(from: 0, to: count, by: step) {
+            let upper = min(count, start + step)
+            let lower = cpu == 0x0100_000c ? max(0, start - 20) : start
+            let size = min(count, upper + (cpu == 0x0100_0007 ? 16 : 0)) - lower
+            guard let code = MachOImports.read(file, at: text.range.offset + UInt64(lower), count: size),
+                  code.count == size else { return nil }
+            let base = Int(text.address) + lower
+            if cpu == 0x0100_000c {
+                code.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+                    for i in stride(from: max(4, start - lower), to: upper - lower - 3, by: 4) {
+                        let bl = raw.loadUnaligned(fromByteOffset: i, as: UInt32.self).littleEndian
+                        guard bl >> 26 == 0x25,
+                              let call = calls[base + i + Int(Int32(bitPattern: bl << 6) >> 4)] else { continue }
+                        // Follow the argument through register copies and linker NOPs.
+                        // Accept ADR, or ADRP/ADD loading a C-string address.
+                        var reg: UInt32 = call == .open ? 0 : 1
+                        for j in stride(from: i - 4, through: max(i - 16, 0), by: -4) {
+                            guard let op = code.u32(at: j) else { break }
+                            if op == 0xd503_201f { continue }
+                            // MOVZ often sets the other argument (dlopen flags).
+                            if op & 0x7f80_0000 == 0x5280_0000, op & 31 != reg { continue }
+                            if op & 0xffe0_ffe0 == 0xaa00_03e0 {
+                                if op & 31 == reg { reg = op >> 16 & 31 }
+                                continue
+                            }
+                            guard op & 31 == reg, reg != 31 else { break }
+                            func distance(_ insn: UInt32) -> Int {
+                                (Int(Int32(bitPattern: insn << 8) >> 13) << 2) | Int(insn >> 29 & 3)
+                            }
+                            if op & 0x9f00_0000 == 0x1000_0000 {
+                                record(call, base + j + distance(op))
+                            } else if op & 0xffc0_0000 == 0x9100_0000,
+                                      let page = code.u32(at: j - 4), page & 0x9f00_0000 == 0x9000_0000,
+                                      page & 31 == op >> 5 & 31, page & 31 != 31 {
+                                record(call, ((base + j - 4) & ~4095) + distance(page) * 4096 + Int(op >> 10 & 4095))
+                            }
+                            break
+                        }
+                    }
+                }
+            } else {
+                // RIP-relative LEA into RDI or RSI, optional flag/handle setup,
+                // then a relative CALL to the corresponding stub.
+                let end = min(upper - lower, code.count - 11)
+                for i in 0..<max(0, end) where code[i] == 0x48 {
+                    guard code[i + 1] == 0x8d, let disp = code.u32(at: i + 3) else { continue }
+                    let call: LoaderCall
+                    var j = i + 7
+                    switch code[i + 2] {
+                    case 0x35:
+                        call = .symbol
+                        if code[j] & 0xfb == 0x48, code[j + 1] == 0x89, code[j + 2] & 0xc7 == 0xc7 { j += 3 }
+                    case 0x3d:
+                        call = .open
+                        if code[j] == 0xbe { j += 5 }
+                    default: continue
+                    }
+                    guard j < code.count, code[j] == 0xe8, let rel = code.u32(at: j + 1),
+                          calls[base + j + 5 + Int(Int32(bitPattern: rel))] == call else { continue }
+                    record(call, base + i + 7 + Int(Int32(bitPattern: disp)))
+                }
+            }
+        }
+        return result
     }
 }

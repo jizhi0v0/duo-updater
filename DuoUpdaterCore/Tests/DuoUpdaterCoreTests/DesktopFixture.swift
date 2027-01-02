@@ -20,7 +20,8 @@ enum DesktopFixture {
         let path = "\(stem).framework/\(stem)"
         try write(MachO.image(commands + [.rpath("@executable_path/../Frameworks"), .loadDylib("@rpath/\(path)")],
                               importing: symbol), in: bundle, at: "MacOS/\(executable)")
-        let entries = stem == "Chromium Embedded Framework" ? [symbol, "_cef_initialize"] : [symbol]
+        let entries = stem == "Chromium Embedded Framework"
+            ? [symbol, "_cef_initialize", "_cef_execute_process", "_cef_shutdown"] : [symbol]
         let engine = MachO.image([.loadDylib("/usr/lib/libSystem.B.dylib")], exporting: entries)
         try write(engine, in: bundle, at: "Frameworks/\(path)")
     }

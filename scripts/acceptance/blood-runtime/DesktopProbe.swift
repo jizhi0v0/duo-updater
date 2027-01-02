@@ -144,6 +144,8 @@ enum DesktopProbe {
             try put(loader, "MacOS/Entry", Data(contentsOf: images.appendingPathComponent(prefix + "Reference")))
             precondition(scan(loader).runtime == .native && version(.chromium, loader) == nil)
             if prefix == "Cef" {
+                try entry(loader, "CefNotes")
+                engine(loader, .chromium, nil)
                 try entry(loader, "CefWrong")
                 engine(loader, .chromium, nil)
                 try entry(loader, "CefSplit")
@@ -159,9 +161,32 @@ enum DesktopProbe {
         try entry(noisyChrome, "NoisyChrome")
         engine(noisyChrome, .chromium, "152.0.7977.65")
         precondition(version(.electron, noisyChrome) == nil)
+        try entry(noisyChrome, "DualLookup")
+        engine(noisyChrome, .chromium, "152.0.7977.65")
+        precondition(version(.electron, noisyChrome) == nil)
+        // A diagnostic mention cannot compete with the actual ChromeMain lookup.
+        try entry(noisyChrome, "NoisyChrome")
+        try put(noisyChrome, "Resources/app/package.json", Data(#"{"main":"index.js"}"#.utf8))
+        try put(noisyChrome, "Resources/app/index.js", Data("require('electron')".utf8))
+        engine(noisyChrome, .chromium, "152.0.7977.65")
+        precondition(version(.electron, noisyChrome) == nil)
         try entry(renamed, "NoisyElectron")
         engine(renamed, .electron, "41.4.1")
         precondition(version(.chromium, renamed) == nil)
+
+        // Both payloads and definitions are present. Only the launcher changes.
+        try entry(noisyChrome, "LinkedChrome")
+        engine(noisyChrome, .chromium, "152.0.7977.65")
+        precondition(version(.electron, noisyChrome) == nil)
+        print("CASE desktop-linked-precedence")
+
+        try entry(noisyChrome, "DualLookup")
+        engine(noisyChrome, .electron, nil)
+        precondition(version(.chromium, noisyChrome) == nil)
+        try fm.removeItem(at: noisyChrome.appendingPathComponent("Contents/Frameworks/Browser Framework.framework/Resources"))
+        engine(noisyChrome, .electron, "41.4.1")
+        precondition(version(.chromium, noisyChrome) == nil)
+        print("CASE desktop-dynamic-dual-entry")
 
         // The host mentions Electron and ships a valid JS package, but
         // the plugin at its dynamic path defines only ShowNotes.
@@ -175,6 +200,40 @@ enum DesktopProbe {
         try put(notes, "Frameworks/Renamed.framework/Renamed", Data(contentsOf: images.appendingPathComponent("Renamed.dylib")))
         engine(notes, .electron, "41.4.1")
         print("CASE desktop-dynamic-definition")
+
+        let plugin = "Frameworks/Renamed.framework/Renamed"
+        try entry(notes, "NotesElectron")
+        try put(notes, "Frameworks/libUnrelated.dylib", Data(contentsOf: images.appendingPathComponent("libUnrelated.dylib")))
+        try put(notes, plugin, Data(contentsOf: images.appendingPathComponent("NotesImport.dylib")))
+        engine(notes, .electron, nil)
+        try put(notes, plugin, Data(contentsOf: images.appendingPathComponent("NotesEntry.dylib")))
+        engine(notes, .electron, "41.4.1")
+        print("CASE desktop-dynamic-import")
+
+        // Same defining plugin, but this launcher only looks up ShowNotes.
+        try entry(notes, "Notes")
+        engine(notes, .electron, nil)
+        precondition(version(.chromium, notes) == nil)
+        print("CASE desktop-notes-lookup")
+
+        // Renamed defines ElectronMain and its path is printed. Only Notes
+        // is opened. Change its definitions while keeping both paths present.
+        try entry(notes, "NotesPath")
+        let active = "Frameworks/Notes.framework/Notes"
+        try put(notes, active, Data(contentsOf: images.appendingPathComponent("Notes.dylib")))
+        engine(notes, .electron, nil)
+        try put(notes, active, Data(contentsOf: images.appendingPathComponent("Replacement.dylib")))
+        engine(notes, .electron, "42.10.2")
+        try entry(notes, "Computed")
+        engine(notes, .electron, "41.4.1")
+        print("CASE desktop-lookup-path")
+
+        try put(notes, plugin, Data(contentsOf: images.appendingPathComponent("IntelNotes.dylib")))
+        try entry(notes, "IntelNotes")
+        engine(notes, .electron, nil)
+        try entry(notes, "IntelElectron")
+        engine(notes, .electron, "41.4.1")
+        print("CASE desktop-intel-lookup")
 
         let split = home.appendingPathComponent("Split.app")
         let cef = "Chromium Embedded Framework"
@@ -191,6 +250,24 @@ enum DesktopProbe {
         try entry(split, "AmbiguousCef")
         engine(split, .chromium, nil)
         print("CASE desktop-dynamic-ambiguity")
+
+        try entry(split, "PrefixedCef")
+        engine(split, .chromium, "153.0.8000.10")
+        try entry(split, "UnusedCef")
+        engine(split, .chromium, nil)
+        precondition(version(.electron, split) == nil)
+        print("CASE desktop-cef-prefixed-root")
+
+        let primaryCEF = "Frameworks/\(cef).framework/\(cef)"
+        try put(split, primaryCEF, Data(contentsOf: images.appendingPathComponent("PartialCef.dylib")))
+        try entry(split, "CefLoader")
+        engine(split, .chromium, nil)
+        try put(split, primaryCEF, Data(contentsOf: images.appendingPathComponent("ChromeOnly.dylib")))
+        engine(split, .chromium, nil)
+        try entry(split, "ChromeFallback")
+        engine(split, .chromium, "154.0.8500.21")
+        precondition(version(.electron, split) == nil)
+        print("CASE desktop-cef-chrome-fallback")
 
         let browser = home.appendingPathComponent("Browser.app")
         try install(browser, "ChromeMain", engine: "Browser Framework")

@@ -394,9 +394,8 @@ public enum AppRuntimeDetector {
         // and React Native is the one runtime told apart inside it, from files
         // rather than load commands — see `isReactNative`.
         //
-        // The executable is still named — not read: nothing here decides on its
-        // load commands — so its SDK can be. The inner bundle is a flat iOS layout,
-        // binary at its root, and `infoPlist` is that inner bundle's.
+        // The flat inner bundle supplies both SDK and framework links for
+        // the detail. Its imports do not decide the iOS or React Native badge.
         let fm = FileManager.default
         if isiOSAppOnMac {
             var binary: URL?
@@ -407,7 +406,7 @@ public enum AppRuntimeDetector {
             return Reading(
                 runtime: Self.isReactNative(wrappedBundle: bundleURL.appendingPathComponent("WrappedBundle"))
                     ? .reactNative : .iOSApp,
-                frameworks: [], binary: binary)
+                frameworks: binary.flatMap(linkedLibraries).map(Self.frameworks(in:)) ?? [], binary: binary)
         }
 
         let contents = bundleURL.appendingPathComponent("Contents")

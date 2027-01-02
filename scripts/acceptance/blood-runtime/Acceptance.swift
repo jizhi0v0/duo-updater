@@ -199,6 +199,36 @@ enum BloodRuntimeProbe {
         print("CASE nested-framework-links")
     }
 
+    // Exercise the flat iOS bundle layout with a known Mach-O link list.
+    static func checkWrappedLinks(_ source: InstalledApp, scanner: AppScanner) throws {
+        let fm = FileManager.default
+        let outer = source.path.deletingLastPathComponent().appendingPathComponent("Phone.app", isDirectory: true)
+        let inner = outer.appendingPathComponent("Wrapper/Phone.app", isDirectory: true)
+        try fm.createDirectory(at: inner, withIntermediateDirectories: true)
+        try fm.createSymbolicLink(atPath: outer.appendingPathComponent("WrappedBundle").path,
+                                  withDestinationPath: "Wrapper/Phone.app")
+        let contents = source.path.appendingPathComponent("Contents")
+        try fm.copyItem(at: contents.appendingPathComponent("Info.plist"), to: inner.appendingPathComponent("Info.plist"))
+        try fm.copyItem(at: contents.appendingPathComponent("MacOS/blood"), to: inner.appendingPathComponent("blood"))
+        func check(_ expected: AppRuntime, names: [String]) {
+            for reader in [scanner, AppScanner(locations: [])] {
+                let row = reader.scan(bundlesAt: [outer])[0]
+                precondition(row.path == outer && row.runtime == expected && row.linkedFrameworks.names == names)
+                let tag = RuntimeTag(runtime: expected, frameworks: row.linkedFrameworks)
+                let list = ListFormatter.localizedString(byJoining: names)
+                let lines = names.isEmpty ? [] : [String(localized: "Links \(list).")]
+                precondition(tag.detailLines(components: []) == lines)
+            }
+        }
+        check(.iOSApp, names: ["AppKit", "WebKit"])
+        try fm.createDirectory(at: inner.appendingPathComponent("Frameworks/React.framework"), withIntermediateDirectories: true)
+        try Data().write(to: inner.appendingPathComponent("main.jsbundle"))
+        check(.reactNative, names: ["AppKit", "WebKit"])
+        try fm.removeItem(at: inner.appendingPathComponent("blood"))
+        check(.reactNative, names: [])
+        print("CASE wrapped-framework-links")
+    }
+
     static func exercise(home: URL) async throws {
         checkSidebarTools(home: home)
         let fixtures = Bundle.main.resourceURL!.appendingPathComponent("Fixtures")
@@ -544,6 +574,7 @@ enum BloodRuntimeProbe {
         print("CASE nsh-standalone")
         let custom = try sample("custom"), wry = try sample("wry")
         try checkFrameworkDetails(custom, scanner: scanner)
+        try checkWrappedLinks(custom, scanner: scanner)
         precondition(collision.runtime == .native && wry.runtime == .native && custom.runtime == .tauri)
         precondition(rust.runtime == .gpui && pure.runtime == .gpui && painter.runtime == .egui)
         precondition(RuntimeTag.help(.native).contains("AppKit") && RuntimeTag.help(.native).contains("SwiftUI"))

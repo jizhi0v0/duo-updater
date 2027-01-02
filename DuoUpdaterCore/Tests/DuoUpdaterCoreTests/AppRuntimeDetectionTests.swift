@@ -991,9 +991,21 @@ private let tauriFiles = ["/registry/tauri-2.13.1/src/webview/plugin.rs", "/regi
     #expect(reading.frameworks == .appKit)
 }
 
+@Test func wrappedAppsReportInnerLinksWithoutChangingTheirBadge() throws {
+    let builder = try BundleBuilder(); defer { builder.cleanUp() }
+    for react in [false, true] {
+        let files = react ? ["Main", "main.jsbundle", "Frameworks/React.framework"] : ["Main"]
+        let bundle = try wrappedIOSApp(builder, react ? "React" : "Phone", files: files)
+        let reading = AppRuntimeDetector.read(
+            bundleAt: bundle, isiOSAppOnMac: true, infoPlist: ["CFBundleExecutable": "Main"],
+            linkedLibraries: reader(byPath: ["WrappedBundle/Main": [catalystUIKit, webKit]], default: [appKit]))
+        #expect(reading.runtime == (react ? .reactNative : .iOSApp))
+        #expect(reading.frameworks == [.uiKit, .webKit])
+    }
+}
+
 @Test func aWrappedIOSAppReportsNoFrameworksRatherThanGuessing() throws {
-    // Its executable is inside the wrapper, not where every other bundle keeps
-    // one, so nothing was read and nothing is claimed.
+    // No executable was identified, so no link can be claimed.
     let builder = try BundleBuilder(); defer { builder.cleanUp() }
     let bundle = builder.root.appendingPathComponent("Wrapped.app")
     try FileManager.default.createDirectory(

@@ -23,7 +23,7 @@ private actor InventoryTransport: RemotePackageQuerying {
 private extension RemoteLinuxWorkbenchModel {
     static func inventoryFixture() -> RemoteLinuxWorkbenchModel {
         let transport = InventoryTransport()
-        return RemoteLinuxWorkbenchModel(defaults: countDefaults, allowsAutomaticReads: { true }, makeClient: { _ in transport })
+        return RemoteLinuxWorkbenchModel(defaults: countDefaults, frequency: { .hourly }, networkPath: { .assumedUsable }, makeClient: { _ in transport })
     }
 
     func exerciseInventory(_ device: Device, saved: Date, observe: (Date?) throws -> Void) throws {

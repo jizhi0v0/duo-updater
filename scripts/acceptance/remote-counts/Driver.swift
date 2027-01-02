@@ -8,6 +8,17 @@ private let countDomain = "local.duoupdater.acceptance.remote-counts."
 private actor CountTransport: RemotePackageQuerying {
     private var sessions: [[String]] = []
     private var failList = true
+    private var holdList = false
+    private var finish: CheckedContinuation<Void, Never>?
+    private var started: CheckedContinuation<Void, Never>?
+    func holdNextList() { holdList = true }
+    func waitForList() async {
+        if finish == nil { await withCheckedContinuation { started = $0 } }
+    }
+    func releaseList() {
+        finish?.resume()
+        finish = nil
+    }
     func setFailure(_ value: Bool) { failList = value }
     func take() -> [[String]] {
         defer { sessions = [] }
@@ -26,12 +37,21 @@ private actor CountTransport: RemotePackageQuerying {
         let reads = try await RemoteLinuxClient.countQueries(operations: operations, failList: failList,
                                                              missing: missingInventory, receive: receive)
         sessions.append(reads)
+        if holdList && operations == [.list] {
+            holdList = false
+            await withCheckedContinuation { continuation in
+                finish = continuation
+                started?.resume()
+                started = nil
+            }
+        }
     }
 }
 
 @MainActor @Observable
 private final class SidebarFixture {
-    var allowed = true
+    var frequency = Preferences.CheckFrequency.hourly
+    var path = NetworkPathState.assumedUsable
     var visible = true
     var appeared = false
     var date = Date(timeIntervalSince1970: 1_700_000_000)
@@ -58,7 +78,7 @@ private struct CountSidebar: View {
 private extension RemoteLinuxWorkbenchModel {
     static func exerciseManagedSession() async throws {
         let device = Device(host: "session.invalid", identityPath: nil)
-        let model = RemoteLinuxWorkbenchModel(defaults: countDefaults, allowsAutomaticReads: { true })
+        let model = RemoteLinuxWorkbenchModel(defaults: countDefaults, frequency: { .hourly }, networkPath: { .assumedUsable })
         model.devices = [device]
         let session = try InventorySessionFixture(manifest: model.manifest.get())
         let cache = LinuxInventoryCache(deviceID: device.id)
@@ -87,7 +107,7 @@ private extension RemoteLinuxWorkbenchModel {
         let fixture = SidebarFixture()
         let transport = CountTransport()
         await transport.setFailure(false)
-        let model = RemoteLinuxWorkbenchModel(defaults: countDefaults, now: { fixture.date }, allowsAutomaticReads: { fixture.allowed }, makeClient: { _ in transport })
+        let model = RemoteLinuxWorkbenchModel(defaults: countDefaults, now: { fixture.date }, frequency: { fixture.frequency }, networkPath: { fixture.path }, makeClient: { _ in transport })
         let device = Device(host: "sidebar.invalid", identityPath: nil)
         model.devices = [device]
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 420),
@@ -122,12 +142,20 @@ private extension RemoteLinuxWorkbenchModel {
         fixture.date.addTimeInterval(60)
         focus(window)
         guard model.queryRound == 2 else { throw CountFailure("Hidden Remote tab triggered SSH") }
-        fixture.allowed = false
+        fixture.frequency = .manual
         fixture.visible = true
         try await settle()
         focus(window)
         guard model.queryRound == 2 else { throw CountFailure("Manual-only preference triggered SSH") }
-        fixture.allowed = true
+        fixture.frequency = .hourly
+        for path in [NetworkPathState(isSatisfied: false, isConstrained: false, isExpensive: false),
+                     NetworkPathState(isSatisfied: true, isConstrained: true, isExpensive: false),
+                     NetworkPathState(isSatisfied: true, isConstrained: false, isExpensive: true)] {
+            fixture.path = path
+            focus(window)
+            guard model.queryRound == 2 else { throw CountFailure("Restricted network triggered SSH") }
+        }
+        fixture.path = .assumedUsable
         focus(window)
         await model.finishReads()
         guard await transport.take() == [["list"]] else { throw CountFailure("Reopened Remote missed focus") }
@@ -148,7 +176,7 @@ private extension RemoteLinuxWorkbenchModel {
         let device = Device(host: "fixture.invalid", identityPath: nil)
         let disabled = Device(host: "disabled.invalid", identityPath: nil, backgroundEnabled: false)
         func start() -> RemoteLinuxWorkbenchModel {
-            let model = RemoteLinuxWorkbenchModel(defaults: countDefaults, now: { date }, allowsAutomaticReads: { true }, makeClient: { _ in transport })
+            let model = RemoteLinuxWorkbenchModel(defaults: countDefaults, now: { date }, frequency: { .hourly }, networkPath: { .assumedUsable }, makeClient: { _ in transport })
             model.devices = [device, disabled]
             return model
         }
@@ -204,6 +232,36 @@ private extension RemoteLinuxWorkbenchModel {
             throw CountFailure("Foreground inventory displaced or duplicated the due check")
         }
         concurrent.remove(reverse)
+        // Keep the old session open across disable and re-enable. A tick
+        // queued before cancellation expires. A fresh one must survive.
+        for newTick in [false, true] {
+            let overlap = start()
+            let host = Device(host: "overlap.invalid", identityPath: nil)
+            overlap.devices = [host]
+            await transport.holdNextList()
+            overlap.refreshVisibleInventory()
+            await transport.waitForList()
+            overlap.backgroundCheck()
+            var off = host
+            off.backgroundEnabled = false
+            try overlap.store(off)
+            guard overlap.tasks[host.id]?.task.isCancelled == true else {
+                throw CountFailure("Disabling the host did not cancel the list")
+            }
+            try overlap.store(host)
+            if newTick {
+                overlap.backgroundCheck()
+                overlap.backgroundCheck()
+            }
+            await transport.releaseList()
+            await overlap.finishReads()
+            let reads = await transport.take()
+            guard reads == (newTick ? [["list"], ["check"]] : [["list"]]), overlap.tasks.isEmpty,
+                  (overlap.results[host.id]?.sources["apt"]?.snapshots[.check] != nil) == newTick else {
+                throw CountFailure("Cancellation dropped a new check or revived a cancelled tick")
+            }
+            overlap.remove(host)
+        }
         let second = Device(host: "second.invalid", identityPath: nil)
         restored.devices.append(second)
         restored.hostFilter = device.id

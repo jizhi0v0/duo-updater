@@ -5,7 +5,7 @@ private extension RemoteLinuxWorkbenchModel {
     static func exerciseRestart(seed: Bool) async throws {
         let transport = CountTransport()
         var date = Date(timeIntervalSince1970: 1_700_000_000)
-        let model = RemoteLinuxWorkbenchModel(defaults: countDefaults, now: { date }, allowsAutomaticReads: { true }, makeClient: { _ in transport })
+        let model = RemoteLinuxWorkbenchModel(defaults: countDefaults, now: { date }, frequency: { .hourly }, networkPath: { .assumedUsable }, makeClient: { _ in transport })
         let host = "restart.invalid"
         if seed {
             guard model.defaults.object(forKey: model.devicesKey) == nil else {

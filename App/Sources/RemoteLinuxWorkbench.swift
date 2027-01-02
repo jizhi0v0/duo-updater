@@ -211,18 +211,23 @@ final class RemoteLinuxWorkbenchModel {
 
     private let makeClient: (RemoteLinuxClient.Destination) -> any RemotePackageQuerying
     private let now: () -> Date
-    private let allowsAutomaticReads: @MainActor () -> Bool
+    private let frequency: @MainActor () -> Preferences.CheckFrequency
+    private let networkPath: @MainActor () -> NetworkPathState
+
+    private var allowsAutomaticReads: Bool {
+        frequency().interval != nil && networkPath().allowsDiscretionaryTraffic
+    }
 
     init(defaults: UserDefaults = .standard, now: @escaping () -> Date = { Date() },
-         allowsAutomaticReads: @escaping @MainActor () -> Bool = {
-             Preferences.shared.checkFrequency.interval != nil && NetworkMonitor.shared.path.allowsDiscretionaryTraffic
-         },
+         frequency: @escaping @MainActor () -> Preferences.CheckFrequency = { Preferences.shared.checkFrequency },
+         networkPath: @escaping @MainActor () -> NetworkPathState = { NetworkMonitor.shared.path },
          makeClient: @escaping (RemoteLinuxClient.Destination) -> any RemotePackageQuerying = {
              RemoteLinuxClient(destination: $0)
          }) {
         self.defaults = defaults
         self.now = now
-        self.allowsAutomaticReads = allowsAutomaticReads
+        self.frequency = frequency
+        self.networkPath = networkPath
         self.makeClient = makeClient
         if let data = defaults.data(forKey: devicesKey),
            let saved = try? JSONDecoder().decode([Device].self, from: data) {
@@ -389,7 +394,7 @@ final class RemoteLinuxWorkbenchModel {
     }
 
     func refreshVisibleInventory() {
-        guard allowsAutomaticReads() else { return }
+        guard allowsAutomaticReads else { return }
         for device in scopedDevices where device.checksInBackground && mayReadInventory(device) {
             refresh(device, operations: [.list], manual: false)
         }
@@ -434,7 +439,7 @@ final class RemoteLinuxWorkbenchModel {
 
     func backgroundCheck() {
         for device in devices where device.checksInBackground {
-            if tasks[device.id]?.listOnly == true {
+            if let query = tasks[device.id], query.listOnly, !query.task.isCancelled {
                 tasks[device.id]?.checkDue = true
             } else {
                 refresh(device, operations: [.check], manual: false)
@@ -458,7 +463,10 @@ final class RemoteLinuxWorkbenchModel {
         guard !uninstalling.contains(device.id), manual || !inspecting.contains(device.id) else { return }
         let previous = tasks[device.id]
         if let previous {
-            guard manual && !previous.manual else { return }
+            // A tick after re-enabling checks belongs to the new schedule.
+            // The cancelled task must discard any tick it held before cancellation.
+            let replacingCancelledCheck = operations == [.check] && previous.task.isCancelled
+            guard !previous.manual && (manual || replacingCancelledCheck) else { return }
             previous.task.cancel()
         }
         if operations.contains(.list) { reserveInventory(device) }
@@ -477,14 +485,13 @@ final class RemoteLinuxWorkbenchModel {
                     let finished = tasks.removeValue(forKey: device.id)
                     // A foreground list never satisfies a scheduled check. Keep
                     // at most one due tick, even if multiple ticks overlapped.
-                    if finished?.checkDue == true, !Task.isCancelled, allowsAutomaticReads(),
+                    if finished?.checkDue == true, !Task.isCancelled, allowsAutomaticReads,
                        let current = devices.first(where: { $0.id == device.id && $0.checksInBackground }) {
                         refresh(current, operations: [.check], manual: false)
                     }
                 }
             }
-            // A manual refresh needs both reads even when a background check
-            // is already running. Close its session before starting the pair.
+            // A replacement always waits for the old SSH session to close.
             await previous?.task.value
             // The manual pass owns this read even when a connection test must finish first.
             if inspecting.contains(device.id), !Task.isCancelled {

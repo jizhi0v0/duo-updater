@@ -640,6 +640,17 @@ private enum CountAcceptance {
         try model.changePeer(device)
         let prompt = english ? "Refresh to load installed packages" : "刷新以加载已安装的软件包"
         _ = try visibleText(in: window, containing: Label(.summary, prompt), excluding: cached)
+        for locale in Bundle.main.localizations where locale != "en" && locale != "Base" {
+            guard let path = Bundle.main.path(forResource: locale, ofType: "lproj"),
+                  let bundle = Bundle(path: path) else { throw CountFailure("Missing \(locale) resources") }
+            let format = bundle.localizedString(forKey: "Cached inventory · %@", value: "<missing>", table: "RemoteInventory")
+            let refresh = bundle.localizedString(forKey: "Refresh to load installed packages",
+                                                 value: "<missing>", table: "RemoteInventory")
+            guard String(format: format, "sample-date").contains("sample-date"),
+                  !refresh.isEmpty, refresh != "<missing>" else {
+                throw CountFailure("Incomplete inventory translations for \(locale)")
+            }
+        }
         print("CASE \(prefix)-inventory")
         if !failures.isEmpty { throw CountFailure(failures.joined(separator: "\n")) }
     }

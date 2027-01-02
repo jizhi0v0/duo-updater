@@ -135,10 +135,10 @@ struct RuntimeTag: View {
 
         var title: String {
             switch kind {
-            case .interface: String(localized: "Typical interface")
-            case .linked: String(localized: "Linked Apple frameworks")
-            case .bundled: String(localized: "Bundled components")
-            case .sdk: String(localized: "Build SDK")
+            case .interface: String(localized: "Typical interface", table: "RuntimeDetails")
+            case .linked: String(localized: "Linked Apple frameworks", table: "RuntimeDetails")
+            case .bundled: String(localized: "Bundled components", table: "RuntimeDetails")
+            case .sdk: String(localized: "Build SDK", table: "RuntimeDetails")
             }
         }
     }
@@ -316,18 +316,18 @@ struct RuntimeTag: View {
     /// us how a particular window is drawn.
     private static func typicalInterface(_ runtime: AppRuntime) -> String? {
         switch runtime {
-        case .electron: String(localized: "Web content rendered by the bundled Chromium engine.")
-        case .tauri, .wails: String(localized: "Web content shown in the system WebView.")
-        case .mygo: String(localized: "Web content in the system WebView or a custom-drawn interface.")
-        case .fyne, .gio, .gpui, .egui, .flutter: String(localized: "Controls drawn by the framework itself.")
-        case .blood, .nsgo: String(localized: "Native desktop interface.")
-        case .nsh: String(localized: "Native AppKit controls or a custom interface drawn by GPUI.")
-        case .qt: String(localized: "Qt can draw controls with Qt Widgets or Qt Quick.")
-        case .chromium: String(localized: "Web content rendered by Chromium.")
-        case .catalyst: String(localized: "Native iOS controls adapted for the Mac with Mac Catalyst.")
-        case .iOSApp: String(localized: "An iPhone or iPad interface running on Apple silicon.")
-        case .reactNative: String(localized: "React Native maps interface elements to native iOS controls on Apple silicon.")
-        case .native: String(localized: "Native Mac controls with AppKit or SwiftUI.")
+        case .electron: String(localized: "Web content rendered by the bundled Chromium engine.", table: "RuntimeDetails")
+        case .tauri, .wails: String(localized: "Web content shown in the system WebView.", table: "RuntimeDetails")
+        case .mygo: String(localized: "Web content in the system WebView or a custom-drawn interface.", table: "RuntimeDetails")
+        case .fyne, .gio, .gpui, .egui, .flutter: String(localized: "Controls drawn by the framework itself.", table: "RuntimeDetails")
+        case .blood, .nsgo: String(localized: "Native desktop interface.", table: "RuntimeDetails")
+        case .nsh: String(localized: "Native AppKit controls or a custom interface drawn by GPUI.", table: "RuntimeDetails")
+        case .qt: String(localized: "Qt can draw controls with Qt Widgets or Qt Quick.", table: "RuntimeDetails")
+        case .chromium: String(localized: "Web content rendered by Chromium.", table: "RuntimeDetails")
+        case .catalyst: String(localized: "Native iOS controls adapted for the Mac with Mac Catalyst.", table: "RuntimeDetails")
+        case .iOSApp: String(localized: "An iPhone or iPad interface running on Apple silicon.", table: "RuntimeDetails")
+        case .reactNative: String(localized: "React Native maps interface elements to native iOS controls on Apple silicon.", table: "RuntimeDetails")
+        case .native: String(localized: "Native Mac controls with AppKit or SwiftUI.", table: "RuntimeDetails")
         case .java: nil
         }
     }

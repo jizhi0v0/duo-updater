@@ -46,7 +46,7 @@ enum SettingsAnchor: Hashable, Sendable {
     case backups
 
     // General
-    case launchAtLogin, checkFrequency, animateMenuBarIcon, hideDockIcon, appFilters, appRuntimeTags, cliRuntimeTags
+    case launchAtLogin, checkFrequency, animateMenuBarIcon, hideDockIcon, appFilters, appRuntimeTags, cliRuntimeTags, cliCatalog
     case automaticUpdates, autoRelaunch, concurrency, appStoreUpdates, selfUpdatingApps, setappBackgroundUpdates, brewFallback, digestOnlyInstalls
     // Notifications
     case notifyApps, notifyCLITools, notifyHomebrew
@@ -76,7 +76,7 @@ enum SettingsAnchor: Hashable, Sendable {
     var section: SettingsSection {
         switch self {
         case .testFlightDetection, .launchAtLogin, .checkFrequency, .animateMenuBarIcon, .hideDockIcon,
-             .appFilters, .appRuntimeTags, .cliRuntimeTags, .autoRelaunch, .concurrency,
+             .appFilters, .appRuntimeTags, .cliRuntimeTags, .cliCatalog, .autoRelaunch, .concurrency,
              .appStoreUpdates, .selfUpdatingApps, .setappBackgroundUpdates, .brewFallback, .digestOnlyInstalls: .general
         case .automaticUpdates: .automaticUpdates
         case .notifyApps, .notifyCLITools, .notifyHomebrew: .notifications
@@ -292,7 +292,7 @@ struct SettingsPage<Content: View>: View {
                     .font(.system(.title2, weight: .semibold))
                 if section == .remoteHosts {
                     ChannelTag.remoteBeta
-                    SettingsInfoButton("Remote Linux is in beta. It lists manually installed APT and DNF5 packages and checks for updates over SSH. It never installs or upgrades system packages.\n\nAfter confirmation, Duo CLI is copied to the SSH account at ~/.local/share/duo/builds/<SHA-256>/duo. To uninstall, choose Remove Host and select the verified CLI, or delete only the corresponding duo file on the host. Use a non-root account when possible.")
+                    SettingsInfoButton("Remote Linux is in beta. It lists manually installed APT and DNF5 packages and checks for updates over SSH. It never installs or upgrades system packages.\n\nOn supported hosts, a manual refresh also matches files in ~/.local/bin against the release catalog included with Duo Updater. Filenames and unmatched hashes stay on the host.\n\nAfter confirmation, Duo CLI is copied to the SSH account at ~/.local/share/duo/builds/<SHA-256>/duo. To uninstall, choose Remove Host and select the verified CLI, or delete only the corresponding duo file on the host. Use a non-root account when possible.")
                 }
             }
             Text(section.subtitle)

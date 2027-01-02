@@ -139,6 +139,12 @@ public struct FxCheck: Sendable {
         if install.problem == .executableMissing {
             return verdict(.unknown, note: "the path points at a missing or empty file", withheld: .broken)
         }
+        if install.problem == .identityConflict {
+            return verdict(.unknown, note: "product identities disagree", withheld: .unsupportedInstaller)
+        }
+        if install.problem == .identityUnavailable {
+            return verdict(.unknown, note: "could not verify the product identity", withheld: .unsupportedInstaller)
+        }
         guard install.signature == .vercel else {
             // On `dev` this is almost always fx's own dev build — ad hoc signed —
             // so say that, rather than "not Vercel's".
@@ -153,6 +159,9 @@ public struct FxCheck: Sendable {
                 note: "not signed by Vercel (Team \(FxScanner.teamIdentifier), \(FxScanner.signingIdentifier)): "
                     + "a dev-channel build, which is ad hoc signed, or another program named fx; not run",
                 withheld: .wrongSigner)
+        }
+        if install.origin == .identified {
+            return verdict(.unknown, note: "identified by the fx signature, for display only", withheld: .unsupportedInstaller)
         }
         if install.quarantined {
             return verdict(.unknown, note: "quarantined, so not run to read its version", withheld: .versionUnreadable)

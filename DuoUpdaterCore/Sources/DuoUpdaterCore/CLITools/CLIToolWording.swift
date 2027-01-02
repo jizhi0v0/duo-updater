@@ -10,6 +10,10 @@ import Foundation
 /// prints the English source.
 public enum CLIToolWording {
 
+    public static var scanFolderHelp: String {
+        String(localized: "Choose a folder containing apps or supported command-line tools. Tools are found by name directly inside the folder. Renamed copies of fx are also identified by signature and shown for reference only. Choosing an app adds its folder.")
+    }
+
     /// Who signs `kind`'s releases, as `wrongSigner` names them; nil for a tool
     /// whose releases carry no signature to check (bub, a Python package).
     ///
@@ -143,6 +147,12 @@ public enum CLIToolWording {
     public static func reason(_ withheld: CLIToolWithheld, of status: CLIToolStatus) -> String {
         let quarantined = String(localized: "Quarantined, so not run")
         switch (withheld, status.detail) {
+        case (.unsupportedInstaller, .fx(let install)) where install.problem == .identityConflict:
+            return String(localized: "Product identities disagree.")
+        case (.unsupportedInstaller, .fx(let install)) where install.problem == .identityUnavailable:
+            return String(localized: "Couldn’t verify this copy")
+        case (.unsupportedInstaller, .fx(let install)) where install.origin == .identified:
+            return String(localized: "Identified by the fx signature. This copy is shown for reference only.")
         case (.unsupportedInstaller, .zigRelease(let install)) where install.hasCompanion:
             return graffCompanionUpdate
         case (.staged, .junie(let junie)):

@@ -91,6 +91,21 @@ struct GeneralSettingsPage: View {
             Toggle("Show what each command-line tool is built with", isOn: $prefs.showCLIRuntimeTags)
                 .settingsRow()
                 .settingsAnchor(.cliRuntimeTags)
+            SettingsDivider()
+            VStack(alignment: .leading, spacing: 4) {
+                Toggle("Automatically download the latest CLI fingerprint catalog", isOn: $prefs.automaticCLICatalog)
+                    .disabled(!prefs.catalogUpdates.available)
+                Group {
+                    if prefs.catalogUpdates.available {
+                        Text("Downloads the complete signed catalog for Mac and Linux. The server sees your IP address, but no files, names or scan results. Turning this off keeps verified data on this Mac.")
+                    } else {
+                        Text("Downloads are unavailable in this build. Offline identification still works.")
+                    }
+                }
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            .settingsRow()
+            .settingsAnchor(.cliCatalog)
         } footer: {
             // What else follows the schedule (`AppListModel.backgroundRefresh`).
             // The 15-minute floor on command-line tools that read GitHub binds only

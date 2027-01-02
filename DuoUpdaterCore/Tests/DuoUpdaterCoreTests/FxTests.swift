@@ -388,7 +388,7 @@ import Foundation
         let a = install()
         let b = FxInstall(path: "/opt/fx", executable: "/opt/fx", version: "0.0.11", signature: .vercel)
         let report = await FxProvider.report(
-            installs: [a, b], settings: FxSettings(channel: .stable),
+            scan: FxScan([a, b], catalog: .shared), settings: FxSettings(channel: .stable),
             processes: [ClaudeCodeActivity.Process(pid: 7, arguments: ["fx", "upgrade"])],
             check: check(.stable(version: "0.0.12")))
         #expect(report.kind == .fx)

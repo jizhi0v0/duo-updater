@@ -301,6 +301,97 @@ class WorkbenchObservationTests(unittest.TestCase):
         self.assertEqual(matches("2", guest.version), [False])
         self.assertEqual(matches("1", "891.2.3"), [False])
 
+    def test_badge_cannot_follow_a_query_or_a_result_change(self):
+        guest = supervisor()["Guest"]("test", 0)
+        guest.search_box, guest.cli_button = (50, 118), (80, 89)
+        guest.version, guest.custom_name = "891.12345678.3", "My 23567"
+
+        def word(text, y):
+            return {"text": text, "x": 80, "y": y}
+
+        def frame(query, *folders):
+            result = [word("CLI", 89), word("Q " + query, 118)]
+            for i, folder in enumerate(folders):
+                y = 180 + 100 * i
+                result.extend([word("Leaf", y), word("…/" + folder + "/leaf", y + 24),
+                               word(guest.version, y + 36)])
+            return result
+
+        query = guest.custom_name
+        control = frame("Trial/Control", "Control")
+        single = frame(query, query)
+        extra = frame(query, query, "Control")
+        for first, last, expected in [
+            (single, single, True),
+            (control, extra, False),
+            (control, single, False),
+            (frame(query, "Control"), single, False),
+            (single, extra, False),
+            (extra, extra, False),
+        ]:
+            observed = []
+            with patch.object(guest, "sidebar", side_effect=[first, last]), \
+                    patch.object(guest, "read_badge", return_value=True), \
+                    patch.dict(guest.result.__globals__, wait_for=lambda _, check, seconds: observed.append(check())):
+                guest.result(query, query)
+            self.assertEqual(observed, [expected], (first, last))
+
+    def test_missing_cli_count_requires_a_stable_badge_and_the_current_query(self):
+        guest = supervisor()["Guest"]("test", 0)
+        guest.search_box, guest.cli_button = (50, 118), (80, 89)
+        guest.version, guest.custom_name = "891.12345678.3", "My Tools"
+        label = {"text": "CLI", "x": 80, "y": 89}
+        query = {"text": "Trial/", "x": 50, "y": 118}
+        rows = [{"text": text, "x": 85, "y": y} for text, y in
+                [("Leaf", 188), ("…/Control/leaf", 215), (guest.version, 227)]]
+        first = [label, query, *rows]
+        for confirmed, current, expected in [
+            (True, first, True),
+            (False, first, False),
+            (True, [*first, dict(label, text="2", y=75)], False),
+            (True, [dict(label, x=86), query, *rows], False),
+            (True, [label, dict(query, text="Trial/Control"), *rows], False),
+            (True, [label, query], False),
+        ]:
+            observed = []
+            with patch.object(guest, "sidebar", side_effect=[first, current]), \
+                    patch.object(guest, "read_badge", return_value=confirmed) as read, \
+                    patch.dict(guest.result.__globals__, wait_for=lambda _, check, seconds: observed.append(check())):
+                guest.result("Trial/", "Control", custom=False)
+            self.assertEqual(observed, [expected], current)
+            read.assert_called_once_with(label, "1")
+
+    def test_explicit_and_ambiguous_tab_counts_never_use_the_crop(self):
+        guest = supervisor()["Guest"]("test", 0)
+        guest.cli_button = (80, 89)
+        for labels, count, matches in [
+            (["CLI 1"], "1", True), (["CLI", "2"], "2", True),
+            (["CLI", "2"], "1", False), (["CLI", "0"], "1", False),
+            (["CLI", "1", "2"], "1", False), (["CLI", "CLI"], "1", False),
+            (["Restore"], "1", False),
+        ]:
+            words = [{"text": t, "x": 80, "y": 89} for t in labels]
+            with patch.object(guest, "sidebar", return_value=words), patch.object(guest, "read_badge") as read:
+                self.assertEqual(bool(guest.counted_sidebar(count)), matches, labels)
+                read.assert_not_called()
+
+    def test_native_badge_requires_the_whole_region_in_the_active_workbench(self):
+        guest = supervisor()["Guest"]("test", 0)
+        guest.workbench_id = 41
+        label = {"text": "CLI", "x": 80, "y": 89}
+        workbench = dict(id=41, owned=True, box=dict(X=0, Y=20, Width=500, Height=430))
+        panel = dict(id=42, owned=False, box=dict(X=100, Y=63, Width=100, Height=12))
+        for active, windows in [(False, [workbench]), (True, [panel, workbench]),
+                                (True, [dict(panel, owned=True), workbench]), (True, [])]:
+            with patch.object(guest, "windows", return_value=(active, 1280, windows)), \
+                    patch.object(subprocess, "run") as capture:
+                self.assertFalse(guest.read_badge(label, "1"))
+                capture.assert_not_called()
+        for value, expected in [("1\n", True), ("2\n", False), ("11", False), ("", False)]:
+            with patch.object(guest, "windows", return_value=(True, 1280, [workbench, panel])), \
+                    patch.object(subprocess, "run"), patch.object(subprocess, "check_output", return_value=value):
+                self.assertEqual(guest.read_badge(label, "1"), expected)
+
     def test_misread_filename_requires_an_independent_path_and_version_match(self):
         guest = supervisor()["Guest"]("test", 0)
         guest.version = "891.12345678.3"

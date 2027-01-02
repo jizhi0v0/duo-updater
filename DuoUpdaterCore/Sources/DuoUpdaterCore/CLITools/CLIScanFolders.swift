@@ -1,10 +1,11 @@
 import Foundation
 
-/// Extra candidates are direct children with the provider's published command name.
+/// Shared roots for direct children. Providers use published command names.
+/// Passive signature matches use the same roots without adding provider paths.
 enum CLIScanFolders {
     @TaskLocal static var configuredFolders: [String]?
 
-    private static var folders: [String] {
+    static var folders: [String] {
         if let configuredFolders { return configuredFolders }
         guard !DuoStateDirectory.isTestProcess else { return [] }
         // Settings writes to the app's standard defaults. Foundation rejects

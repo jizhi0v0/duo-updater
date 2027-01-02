@@ -54,6 +54,7 @@ enum SettingsSearch {
             Setting(anchor: .appFilters, title: String(localized: "Show app filters"), card: nil),
             Setting(anchor: .appRuntimeTags, title: String(localized: "Show what each app is built with"), card: nil),
             Setting(anchor: .cliRuntimeTags, title: String(localized: "Show what each command-line tool is built with"), card: nil),
+            Setting(anchor: .cliCatalog, title: String(localized: "Automatically download the latest CLI fingerprint catalog"), card: nil),
             Setting(anchor: .autoRelaunch, title: String(localized: "Relaunch updated apps automatically"), card: String(localized: "After an update")),
             Setting(anchor: .concurrency, title: String(localized: "Check up to \(prefs.maxConcurrency) apps at once"), card: nil),
             Setting(anchor: .appStoreUpdates, title: String(localized: "App Store updates"), card: routing),

@@ -51,8 +51,12 @@ of the test app's menu extra in VMPal's default 1280-wide view. The runner
 checks popover ownership before using the window button. If VMPal misreads
 the filename or omits the version, the runner uses macOS Vision on a
 temporary crop of that row. It requires the exact path suffix and version
-and discards the image locally. If OCR, focus, layout or fixture selection
-is ambiguous, fix the environment and rerun.
+and discards the image locally. If the number above the CLI tab is missing
+from full-screen OCR, it reads the title and number together from an
+unobstructed native crop. The sidebar text and positions must match before
+and after that read. A changed query or row requires a fresh observation.
+A single-copy result cannot show both copies. If OCR, focus, layout or
+fixture selection is ambiguous, fix the environment and rerun.
 
 Both drivers read the test process's CLI refresh events from the local
 macOS unified log. They wait for the opening focus scan to settle, then

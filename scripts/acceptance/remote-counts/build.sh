@@ -15,10 +15,10 @@ done
 app="$stage/App"
 sed -i '' '/^@main$/d' "$app/Sources/DuoUpdaterApp.swift"
 sed -i '' 's/PRODUCT_BUNDLE_IDENTIFIER: com.duoupdater.app$/PRODUCT_BUNDLE_IDENTIFIER: local.duoupdater.acceptance.remote-counts/' "$app/project.yml"
-cp "$scenario/Snapshots.swift" "$stage/DuoUpdaterCore/Sources/DuoUpdaterCore/"
-# Same file so the driver can exercise private views and update the model
-# directly without a saved host, a refresh task, or a network client.
-cat "$scenario/Driver.swift" >> "$app/Sources/RemoteLinuxWorkbench.swift"
+cat "$scenario/Snapshots.swift" "$scenario/InventorySamples.swift" > "$stage/DuoUpdaterCore/Sources/DuoUpdaterCore/Snapshots.swift"
+cat "$scenario/SessionCases.swift" "$scenario/RefusalCases.swift" >> "$stage/DuoUpdaterCore/Sources/DuoUpdaterCore/RemoteLinux/RemoteLinuxClient.swift"
+# Exercise private views and the production model using an isolated home.
+cat "$scenario/Driver.swift" "$scenario/InventoryCases.swift" "$scenario/RestartCases.swift" >> "$app/Sources/RemoteLinuxWorkbench.swift"
 
 # The pinned helper replaces its extracted binary. Give this build a private
 # cache and reuse only the archive, whose digest the helper verifies.

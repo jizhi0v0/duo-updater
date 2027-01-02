@@ -102,7 +102,7 @@ public struct RemoteLinuxClient: Sendable {
     }
 
     public struct Security: Sendable {
-        fileprivate let peer: LinuxSSHIdentity
+        let peer: LinuxSSHIdentity
         public func matches(_ identity: LinuxSSHIdentity) -> Bool { identity == peer }
         public var fingerprint: String { peer.hostKey }
         public let keyExchange: String?
@@ -309,6 +309,7 @@ public struct RemoteLinuxClient: Sendable {
         _ operations: [LinuxPackageOperation], manifest: LinuxCLIManifest, approval: LinuxCLISyncRequest?,
         manualOnly: Bool = false,
         verified: @escaping @Sendable (LinuxCLIManifest.Build, Security, [LinuxPackageSource]) async -> Void,
+        missingInventory: @escaping @Sendable () async -> Set<String> = { [] },
         receive: @escaping @Sendable (String, LinuxPackageOperation, Result<LinuxPackageSnapshot, any Error>) async -> Void
     ) async throws {
         try await withSession(manifest, includePaths: operations.contains(.list)) { session in
@@ -321,7 +322,6 @@ public struct RemoteLinuxClient: Sendable {
                 identity = try await identify(build.managedExecutable, expected: build, on: session)
             }
             let sources = identity.capabilities?.sources ?? [.legacy]
-            let queries = LinuxSourceQuery.plan(sources, operations: operations)
             await verified(build, session.security, sources)
             let paths = try session.preflight().paths
             try Task.checkCancellation()
@@ -339,34 +339,63 @@ public struct RemoteLinuxClient: Sendable {
                 }
             }
 
-            let refused = await withTaskGroup(of: (LinuxSourceQuery, Result<LinuxPackageSnapshot, any Error>).self) { group in
-                for query in queries {
-                    group.addTask { (query, await run(query, reportChannelRefusal: queries.count > 1)) }
-                }
-                var refused: [LinuxSourceQuery] = []
-                for await (query, outcome) in group {
-                    if case .failure(let error) = outcome, error is SSHSession.ChannelRefused {
-                        refused.append(query)
-                    } else if !Task.isCancelled {
-                        await receive(query.source.id, query.operation, outcome)
-                    }
-                }
-                return refused
+            try await Self.dispatchQueries(sources, operations: operations, run: run,
+                                           missingInventory: missingInventory, receive: receive)
+        }
+    }
+
+    static func dispatchQueries(
+        _ sources: [LinuxPackageSource], operations: [LinuxPackageOperation],
+        run: @escaping @Sendable (LinuxSourceQuery, Bool) async -> Result<LinuxPackageSnapshot, any Error>,
+        missingInventory: @Sendable () async -> Set<String>,
+        receive: @Sendable (String, LinuxPackageOperation, Result<LinuxPackageSnapshot, any Error>) async -> Void
+    ) async throws {
+        // A foreground inventory refresh is list-only. It shares the same
+        // serial, single-attempt path as a background inventory fill.
+        let queries = operations == [.list] ? [] : LinuxSourceQuery.plan(sources, operations: operations)
+        let refused = await withTaskGroup(of: (LinuxSourceQuery, Result<LinuxPackageSnapshot, any Error>).self) { group in
+            for query in queries {
+                group.addTask { (query, await run(query, queries.count > 1)) }
             }
-            // MaxSessions=1 refuses a channel before starting its command. The
-            // server may still be processing the first channel's close when its
-            // mux client exits, so give that exchange time on the same connection.
-            let delays: [Duration] = [.milliseconds(150), .milliseconds(350), .seconds(1)]
-            for query in refused {
-                for (index, delay) in delays.enumerated() {
-                    try await Task.sleep(for: delay)
-                    let outcome = await run(query, reportChannelRefusal: index < delays.count - 1)
-                    if case .failure(let error) = outcome, error is SSHSession.ChannelRefused { continue }
-                    if !Task.isCancelled { await receive(query.source.id, query.operation, outcome) }
-                    break
+            var refused: [LinuxSourceQuery] = []
+            for await (query, outcome) in group {
+                if case .failure(let error) = outcome, error is SSHSession.ChannelRefused {
+                    refused.append(query)
+                } else if !Task.isCancelled {
+                    await receive(query.source.id, query.operation, outcome)
                 }
             }
+            return refused
+        }
+        // MaxSessions=1 refuses a channel before starting its command. The
+        // server may still be processing the first channel's close when its
+        // mux client exits, so give that exchange time on the same connection.
+        let delays: [Duration] = [.milliseconds(150), .milliseconds(350), .seconds(1)]
+        for query in refused {
+            for (index, delay) in delays.enumerated() {
+                try await Task.sleep(for: delay)
+                let outcome = await run(query, index < delays.count - 1)
+                if case .failure(let error) = outcome, error is SSHSession.ChannelRefused { continue }
+                if !Task.isCancelled { await receive(query.source.id, query.operation, outcome) }
+                break
+            }
+        }
+        try Task.checkCancellation()
+        // Keep the original check and its channel limits unchanged. A missing
+        // inventory gets one read on this session, outside the refusal retry loop.
+        let requested: Set<String>
+        if operations == [.check] {
+            requested = await missingInventory()
+        } else if operations == [.list] {
+            requested = Set(sources.map(\.id))
+        } else {
+            return
+        }
+        for source in sources where requested.contains(source.id) && source.supports(.list) {
             try Task.checkCancellation()
+            let outcome = await run(.init(source: source, operation: .list), false)
+            try Task.checkCancellation()
+            await receive(source.id, .list, outcome)
         }
     }
 
@@ -793,12 +822,17 @@ private struct SSHSession: Sendable {
                                      stdoutLimit: stdoutLimit, onOutput: onOutput)
     }
 
+    // Scoped to the current task and its children. The signed acceptance
+    // fixture supplies only the child process boundary, including mux output.
+    @TaskLocal static var process: (@Sendable ([String], String, (@Sendable (Data) -> Void)?) async throws -> ChildProcess.Outcome)?
+
     static func launch(
         _ args: [String], stage: String, timeout: Int, input: FileHandle? = nil,
         output: ChildProcess.OutputPolicy = .capture, stdoutLimit: Int = 65_536,
         onOutput: (@Sendable (Data) -> Void)? = nil,
         onCancel: ChildProcess.Cancellation = .terminateChild
     ) async throws -> ChildProcess.Outcome {
+        if let process { return try await process(args, stage, onOutput) }
         var environment = ProcessInfo.processInfo.environment
         environment["LC_ALL"] = "C"
         do {

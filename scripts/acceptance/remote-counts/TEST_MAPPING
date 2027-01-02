@@ -1,7 +1,9 @@
 {
   "paths": [
     "App/Resources/Localizable.xcstrings",
-    "App/Sources/RemoteLinuxWorkbench.swift"
+    "App/Sources/RemoteLinuxWorkbench.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/RemoteLinux/LinuxInventoryCache.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/RemoteLinux/RemoteLinuxClient.swift"
   ],
   "presubmit": [
     "english-empty",
@@ -11,6 +13,8 @@
     "chinese-empty",
     "chinese-singular",
     "chinese-plural",
-    "chinese-incomplete"
+    "chinese-incomplete",
+    "english-inventory",
+    "chinese-inventory"
   ]
 }

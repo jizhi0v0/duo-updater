@@ -1,6 +1,18 @@
 import DuoUpdaterCore
 import SwiftUI
 
+protocol RemotePackageQuerying: Sendable {
+    func queryManaged(
+        _ operations: [LinuxPackageOperation], manifest: LinuxCLIManifest, approval: LinuxCLISyncRequest?,
+        manualOnly: Bool,
+        verified: @escaping @Sendable (LinuxCLIManifest.Build, RemoteLinuxClient.Security, [LinuxPackageSource]) async -> Void,
+        missingInventory: @escaping @Sendable () async -> Set<String>,
+        receive: @escaping @Sendable (String, LinuxPackageOperation, Result<LinuxPackageSnapshot, any Error>) async -> Void
+    ) async throws
+}
+
+extension RemoteLinuxClient: RemotePackageQuerying {}
+
 @MainActor @Observable
 final class RemoteLinuxWorkbenchModel {
     struct Device: Codable, Identifiable, Equatable {
@@ -22,6 +34,8 @@ final class RemoteLinuxWorkbenchModel {
             return "\(host):\(port)"
         }
         var title: String { name ?? endpoint }
+        var inventoryAttemptKey: String { "remoteInventoryAttempt." + id.uuidString }
+        var inventoryDateKey: String { "remoteInventoryDate." + id.uuidString }
         var checksInBackground: Bool { backgroundEnabled ?? true }
 
         func sameConnection(as other: Device) -> Bool {
@@ -126,7 +140,7 @@ final class RemoteLinuxWorkbenchModel {
         }
     }
 
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
     private let devicesKey = "remoteLinuxDevices"
     private(set) var devices: [Device] = []
     var hostFilter: UUID? {
@@ -155,6 +169,8 @@ final class RemoteLinuxWorkbenchModel {
         var phase: Phase
         let id: Int
         let manual: Bool
+        let listOnly: Bool
+        var checkDue = false
         let task: Task<Void, Never>
     }
 
@@ -171,7 +187,7 @@ final class RemoteLinuxWorkbenchModel {
             case .manual:
                 return .run((), because: "check all configured hosts")
             case .popoverOpen, .workbenchOpen, .workbenchFocus, .backgroundTick, .afterAction, .diskChanged, .backstopTick:
-                return .skip(because: "automatic SSH checks follow the per-host schedule")
+                return .skip(because: "the visible Remote sidebar handles inventory separately")
             }
         },
         work: { [weak self] in await self?.refreshAll() })
@@ -193,7 +209,26 @@ final class RemoteLinuxWorkbenchModel {
         for waiter in inspectionWaiters.removeValue(forKey: device.id) ?? [] { waiter.resume() }
     }
 
-    init() {
+    private let makeClient: (RemoteLinuxClient.Destination) -> any RemotePackageQuerying
+    private let now: () -> Date
+    private let frequency: @MainActor () -> Preferences.CheckFrequency
+    private let networkPath: @MainActor () -> NetworkPathState
+
+    private var allowsAutomaticReads: Bool {
+        frequency().interval != nil && networkPath().allowsDiscretionaryTraffic
+    }
+
+    init(defaults: UserDefaults = .standard, now: @escaping () -> Date = { Date() },
+         frequency: @escaping @MainActor () -> Preferences.CheckFrequency = { Preferences.shared.checkFrequency },
+         networkPath: @escaping @MainActor () -> NetworkPathState = { NetworkMonitor.shared.path },
+         makeClient: @escaping (RemoteLinuxClient.Destination) -> any RemotePackageQuerying = {
+             RemoteLinuxClient(destination: $0)
+         }) {
+        self.defaults = defaults
+        self.now = now
+        self.frequency = frequency
+        self.networkPath = networkPath
+        self.makeClient = makeClient
         if let data = defaults.data(forKey: devicesKey),
            let saved = try? JSONDecoder().decode([Device].self, from: data) {
             devices = saved
@@ -270,6 +305,9 @@ final class RemoteLinuxWorkbenchModel {
         if reconnect {
             tasks.removeValue(forKey: device.id)?.task.cancel()
             results.removeValue(forKey: device.id)
+            defaults.removeObject(forKey: device.inventoryAttemptKey)
+            defaults.removeObject(forKey: device.inventoryDateKey)
+            LinuxInventoryCache(deviceID: device.id).remove()
         } else if !device.checksInBackground, let task = tasks[device.id], !task.manual {
             task.task.cancel()
         }
@@ -301,6 +339,9 @@ final class RemoteLinuxWorkbenchModel {
 
     func remove(_ device: Device) {
         tasks.removeValue(forKey: device.id)?.task.cancel()
+        LinuxInventoryCache(deviceID: device.id).remove()
+        defaults.removeObject(forKey: device.inventoryAttemptKey)
+        defaults.removeObject(forKey: device.inventoryDateKey)
         devices.removeAll { $0.id == device.id }
         results.removeValue(forKey: device.id)
         if devices.count < 2 || hostFilter == device.id {
@@ -315,10 +356,81 @@ final class RemoteLinuxWorkbenchModel {
         guard devices.contains(where: { $0.id == device.id && $0.sameConnection(as: device) }) else { return }
         if let security = record.security, let state = results[device.id],
            state.snapshots.contains(where: { !security.matches($0.peer) }) {
+            LinuxInventoryCache(deviceID: device.id).remove()
             results[device.id] = DeviceState()
             rebuildPackages()
         }
         results[device.id, default: DeviceState()].cli = record
+    }
+
+    private func prepareVerified(_ device: Device, build: LinuxCLIManifest.Build,
+                                 security: RemoteLinuxClient.Security, sources: [LinuxPackageSource],
+                                 operations: [LinuxPackageOperation]) {
+        record(.init(status: .verified(build), security: security), for: device)
+        guard var state = results[device.id], let destination = try? device.destination() else { return }
+        state.prepare(sources, operations: operations)
+        let missing = sources.filter { $0.supports(.list) && state.sources[$0.id]?.snapshots[.list] == nil }
+        if !missing.isEmpty {
+            let cache = LinuxInventoryCache(deviceID: device.id)
+            for snapshot in cache.load(for: destination, security: security, sources: missing) {
+                // Keep pending operations and errors. Round zero predates every live query.
+                state.sources[snapshot.sourceID]?.snapshots[.list] = snapshot
+                state.sources[snapshot.sourceID]?.queryRounds[.list] = 0
+            }
+        }
+        results[device.id] = state
+        rebuildPackages()
+    }
+
+    private func mayReadInventory(_ device: Device) -> Bool {
+        guard !defaults.bool(forKey: device.inventoryAttemptKey) else { return false }
+        guard let date = defaults.object(forKey: device.inventoryDateKey) as? Date else { return true }
+        return now().timeIntervalSince(date) >= 60
+    }
+
+    private func reserveInventory(_ device: Device) {
+        defaults.set(true, forKey: device.inventoryAttemptKey)
+        defaults.set(now(), forKey: device.inventoryDateKey)
+    }
+
+    func refreshVisibleInventory() {
+        guard allowsAutomaticReads else { return }
+        for device in scopedDevices where device.checksInBackground && mayReadInventory(device) {
+            refresh(device, operations: [.list], manual: false)
+        }
+    }
+
+    private func claimMissingInventory(_ device: Device) -> Set<String> {
+        guard !Task.isCancelled, mayReadInventory(device),
+              devices.contains(where: { $0.id == device.id && $0.sameConnection(as: device) && $0.checksInBackground }),
+              let state = results[device.id] else { return [] }
+        let missing = Set(state.sources.values.filter {
+            !$0.unavailable && $0.source.supports(.list) && $0.snapshots[.list] == nil
+        }.map(\.source.id))
+        guard !missing.isEmpty else { return [] }
+        // Reserve before issuing any command. Cancellation and partial failures
+        // must not turn the next scheduled check into an automatic retry.
+        reserveInventory(device)
+        for id in missing { results[device.id]?.sources[id]?.pending.insert(.list) }
+        return missing
+    }
+
+    private func saveInventory(_ device: Device, round: Int) {
+        guard let state = results[device.id], let security = state.cli?.security,
+              state.sources.values.contains(where: { $0.queryRounds[.list] == round }),
+              let destination = try? device.destination() else { return }
+        let cache = LinuxInventoryCache(deviceID: device.id)
+        do {
+            try cache.save(state.snapshots, for: destination, security: security)
+            if state.sources.values.allSatisfy({
+                $0.unavailable || !$0.source.supports(.list) || ($0.snapshots[.list] != nil && $0.errors[.list] == nil)
+            }) {
+                defaults.removeObject(forKey: device.inventoryAttemptKey)
+            }
+        } catch {
+            // A failed atomic replacement leaves the previous verified list usable.
+            return
+        }
     }
 
     func phase(_ device: Device) -> Phase? { tasks[device.id]?.phase }
@@ -327,7 +439,11 @@ final class RemoteLinuxWorkbenchModel {
 
     func backgroundCheck() {
         for device in devices where device.checksInBackground {
-            refresh(device, operations: [.check], manual: false)
+            if let query = tasks[device.id], query.listOnly, !query.task.isCancelled {
+                tasks[device.id]?.checkDue = true
+            } else {
+                refresh(device, operations: [.check], manual: false)
+            }
         }
     }
 
@@ -347,9 +463,13 @@ final class RemoteLinuxWorkbenchModel {
         guard !uninstalling.contains(device.id), manual || !inspecting.contains(device.id) else { return }
         let previous = tasks[device.id]
         if let previous {
-            guard manual && !previous.manual else { return }
+            // A tick after re-enabling checks belongs to the new schedule.
+            // The cancelled task must discard any tick it held before cancellation.
+            let replacingCancelledCheck = operations == [.check] && previous.task.isCancelled
+            guard !previous.manual && (manual || replacingCancelledCheck) else { return }
             previous.task.cancel()
         }
+        if operations.contains(.list) { reserveInventory(device) }
         var initial = results[device.id] ?? DeviceState()
         for (id, state) in initial.sources {
             initial.sources[id]?.pending = Set(operations.filter(state.source.supports))
@@ -360,12 +480,18 @@ final class RemoteLinuxWorkbenchModel {
         let task = Task {
             defer {
                 if tasks[device.id]?.id == id {
+                    if !Task.isCancelled { saveInventory(device, round: id) }
                     results[device.id]?.finish()
-                    tasks.removeValue(forKey: device.id)
+                    let finished = tasks.removeValue(forKey: device.id)
+                    // A foreground list never satisfies a scheduled check. Keep
+                    // at most one due tick, even if multiple ticks overlapped.
+                    if finished?.checkDue == true, !Task.isCancelled, allowsAutomaticReads,
+                       let current = devices.first(where: { $0.id == device.id && $0.checksInBackground }) {
+                        refresh(current, operations: [.check], manual: false)
+                    }
                 }
             }
-            // A manual refresh needs both reads even when a background check
-            // is already running. Close its session before starting the pair.
+            // A replacement always waits for the old SSH session to close.
             await previous?.task.value
             // The manual pass owns this read even when a connection test must finish first.
             if inspecting.contains(device.id), !Task.isCancelled {
@@ -375,14 +501,15 @@ final class RemoteLinuxWorkbenchModel {
             }
             do {
                 try Task.checkCancellation()
-                let client = RemoteLinuxClient(destination: try device.destination())
+                let client = makeClient(try device.destination())
                 try await client.queryManaged(operations, manifest: manifest.get(), approval: approval, manualOnly: true,
                                               verified: { @MainActor build, security, sources in
                     guard !Task.isCancelled else { return }
                     self.tasks[device.id]?.phase = .packages
-                    self.record(.init(status: .verified(build), security: security), for: device)
-                    self.results[device.id]?.prepare(sources, operations: operations)
-                    self.rebuildPackages()
+                    self.prepareVerified(device, build: build, security: security, sources: sources,
+                                         operations: operations)
+                }, missingInventory: { @MainActor in
+                    self.claimMissingInventory(device)
                 }) {
                     @MainActor sourceID, operation, outcome in
                     guard !Task.isCancelled else { return }
@@ -399,7 +526,7 @@ final class RemoteLinuxWorkbenchModel {
                 results[device.id]?.finish(error: Self.message(for: error))
             }
         }
-        tasks[device.id] = Query(phase: approval == nil ? .verifying : .installing, id: id, manual: manual, task: task)
+        tasks[device.id] = Query(phase: approval == nil ? .verifying : .installing, id: id, manual: manual, listOnly: operations == [.list], task: task)
     }
 
     nonisolated private static func message(for error: any Error) -> String {
@@ -480,6 +607,12 @@ struct RemoteLinuxSidebar: View {
                 }
             }
         }
+        .onAppear { model.refreshVisibleInventory() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
+            guard let window = note.object as? NSWindow,
+                  window.identifier?.rawValue.contains(WorkbenchWindowView.windowID) == true else { return }
+            model.refreshVisibleInventory()
+        }
         .onChange(of: order, initial: true) { _, ids in
             if selection.map(ids.contains) != true { selection = ids.first }
         }
@@ -538,23 +671,36 @@ private struct RemoteGroupSummary: View {
             return !state.pending.contains(.check) && state.errors[.check] == nil
                 && state.snapshots[.check]?.summary?.complete == true && state.snapshots[.check]?.packages.isEmpty == true
         }
-        HStack(spacing: 6) {
-            if hasList {
-                Text("\(packages.count) packages")
-            }
-            if candidates > 0 {
-                if hasList { Text(verbatim: "·") }
-                Text("\(candidates) update candidates").foregroundStyle(.tint)
-            } else if complete {
-                Text("No updates found")
-            } else if states.contains(where: { $0.1.pending.contains(.check) }) {
-                Text("Checking for updates…")
-            } else if states.contains(where: { $0.1.source.supports(.check) }) {
-                Text("Update results unavailable")
-            }
-            Spacer(minLength: 0)
+        let cached = states.compactMap { _, state in
+            state.queryRounds[.list] == 0 ? state.snapshots[.list]?.receivedAt : nil
         }
-        .lineLimit(1)
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                if hasList {
+                    Text("\(packages.count) packages")
+                }
+                if candidates > 0 {
+                    if hasList { Text(verbatim: "·") }
+                    Text("\(candidates) update candidates").foregroundStyle(.tint)
+                } else if complete {
+                    Text("No updates found")
+                } else if states.contains(where: { $0.1.pending.contains(.check) }) {
+                    Text("Checking for updates…")
+                } else if states.contains(where: { $0.1.source.supports(.check) }) {
+                    Text("Update results unavailable")
+                }
+                Spacer(minLength: 0)
+            }
+            .lineLimit(1)
+            if let oldest = cached.min() {
+                Text("Cached inventory · \(oldest.formatted())")
+            }
+            if states.contains(where: { _, state in
+                state.source.supports(.list) && state.snapshots[.list] == nil && !state.pending.contains(.list)
+            }) {
+                Text("Refresh to load installed packages")
+            }
+        }
         .font(.caption)
         .foregroundStyle(.secondary)
     }

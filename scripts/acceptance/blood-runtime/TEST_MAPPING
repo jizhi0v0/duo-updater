@@ -27,6 +27,9 @@
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Support/RuntimeArtwork.swift"
   ],
   "presubmit": [
+    "tech-stack-layout",
+    "tech-stack-native-links",
+    "tech-stack-popover-refresh",
     "wrapped-framework-links",
     "nested-framework-links",
     "linked-and-shipped",

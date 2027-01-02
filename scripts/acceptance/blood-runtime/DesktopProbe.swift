@@ -162,7 +162,8 @@ enum DesktopProbe {
         defaults.register(defaults: [UpdateSettings.testFlightDetectionKey: "off"])
         let model = AppListModel(prefs: Preferences(defaults: defaults))
         let feed = Data(("provider: generic\nurl: " + outerFeed).utf8)
-        func checkLoader(_ app: URL, _ launcher: String, expected: AppRuntime = .native) throws {
+        func checkLoader(_ app: URL, _ launcher: String, expected: AppRuntime = .native,
+                         chromiumVersion: String = "154.0.8500.21") throws {
             try entry(app, launcher)
             let installed = scan(app)
             precondition(installed.runtime == expected && installed.linkedFrameworks.contains(.appKit), launcher)
@@ -175,7 +176,7 @@ enum DesktopProbe {
                 precondition(ids == (runtime == expected ? [app.path] : []), launcher)
             }
             precondition(version(.electron, app) == (expected == .electron ? "41.4.1" : nil), launcher)
-            precondition(version(.chromium, app) == (expected == .chromium ? "154.0.8500.21" : nil), launcher)
+            precondition(version(.chromium, app) == (expected == .chromium ? chromiumVersion : nil), launcher)
         }
 
         let noisyChrome = home.appendingPathComponent("NoisyChrome.app")
@@ -183,7 +184,12 @@ enum DesktopProbe {
         try entry(noisyChrome, "NoisyChrome")
         engine(noisyChrome, .chromium, "152.0.7977.65")
         precondition(version(.electron, noisyChrome) == nil)
+        // A successful first lookup never asks for ChromeMain, even
+        // when the JavaScript application needed by Electron is absent.
         try entry(noisyChrome, "DualLookup")
+        engine(noisyChrome, .electron, nil)
+        precondition(version(.chromium, noisyChrome) == nil)
+        try entry(noisyChrome, "BothQueries")
         engine(noisyChrome, .chromium, "152.0.7977.65")
         precondition(version(.electron, noisyChrome) == nil)
         // A diagnostic mention cannot compete with the actual ChromeMain lookup.
@@ -214,7 +220,15 @@ enum DesktopProbe {
         try fm.removeItem(at: noisyChrome.appendingPathComponent("Contents/Resources/app-update.yml"))
         print("CASE desktop-linked-dynamic-conflict")
 
+        let browserImage = "Frameworks/Browser Framework.framework/Browser Framework"
         try entry(noisyChrome, "DualLookup")
+        engine(noisyChrome, .electron, "41.4.1")
+        precondition(version(.chromium, noisyChrome) == nil)
+        try put(noisyChrome, browserImage, Data(contentsOf: images.appendingPathComponent("ChromeOnly.dylib")))
+        engine(noisyChrome, .chromium, "154.0.8500.21")
+        precondition(version(.electron, noisyChrome) == nil)
+        try put(noisyChrome, browserImage, Data(contentsOf: images.appendingPathComponent("Browser Framework.dylib")))
+        try entry(noisyChrome, "BothQueries")
         engine(noisyChrome, .electron, nil)
         precondition(version(.chromium, noisyChrome) == nil)
         try fm.removeItem(at: noisyChrome.appendingPathComponent("Contents/Frameworks/Browser Framework.framework/Resources"))
@@ -308,6 +322,17 @@ enum DesktopProbe {
         try checkLoader(notes, "IntelNamedHandle", expected: .electron)
         print("CASE desktop-intel-lookup")
 
+        // ShowNotes wins until the first lookup fails. Change the lookup
+        // name, then remove only that export from the same framework.
+        for (prefix, both) in [("", "NotesEntry.dylib"), ("Intel", "IntelNotes.dylib")] {
+            try put(notes, plugin, Data(contentsOf: images.appendingPathComponent(both)))
+            try checkLoader(notes, prefix + "NotesFirst")
+            try checkLoader(notes, prefix + "MissingFirst", expected: .electron)
+            try put(notes, plugin, Data(contentsOf: images.appendingPathComponent(prefix + "WithoutNotes.dylib")))
+            try checkLoader(notes, prefix + "NotesFirst", expected: .electron)
+        }
+        print("CASE desktop-fallback-reachable")
+
         let split = home.appendingPathComponent("Split.app")
         let cef = "Chromium Embedded Framework"
         try install(split, "ChromeMain", engine: cef)
@@ -361,6 +386,25 @@ enum DesktopProbe {
         try checkLoader(split, "IntelSavedLookup", expected: .chromium)
         try checkLoader(split, "IntelSkipLookup")
         print("CASE desktop-saved-lookup")
+
+        // The first lookup always fails on the ChromeMain-only image.
+        // Only the handle passed to the fallback changes within each pair.
+        for prefix in ["Intel", ""] {
+            try put(split, primaryCEF, Data(contentsOf: images.appendingPathComponent(prefix + "ChromeOnly.dylib")))
+            try put(split, "Frameworks/libUnrelated.dylib",
+                    Data(contentsOf: images.appendingPathComponent(prefix + "ShowNotes.dylib")))
+            try checkLoader(split, prefix + "OtherFallback")
+            try checkLoader(split, prefix + "OwnFallback", expected: .chromium)
+        }
+        print("CASE desktop-fallback-owner")
+
+        // Keep both path arrays even when only printed. A supplied argument
+        // is not proof that the stack buffer contains the framework path.
+        try checkLoader(split, "SplitFallback", expected: .chromium)
+        try put(split, primaryCEF, Data(contentsOf: images.appendingPathComponent(cef + ".dylib")))
+        try checkLoader(split, "PrintedOnly")
+        try checkLoader(split, "SplitFallback", expected: .chromium, chromiumVersion: "152.0.7977.65")
+        print("CASE desktop-split-fallback")
 
         let browser = home.appendingPathComponent("Browser.app")
         try install(browser, "ChromeMain", engine: "Browser Framework")

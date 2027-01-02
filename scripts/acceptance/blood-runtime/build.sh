@@ -94,6 +94,7 @@ intel=(clang -O2 -arch x86_64 -mmacosx-version-min=15.0 "$desktop")
     "$desktop" -o "$stage/desktop/PartialCef.dylib"
 "${launcher[@]}" -DDYNAMIC -DCOMPUTED -o "$stage/desktop/Computed"
 "${launcher[@]}" -DChromeLoader -DDUAL_LOOKUP -o "$stage/desktop/DualLookup"
+"${launcher[@]}" -DChromeLoader -DBOTH_QUERIES -o "$stage/desktop/BothQueries"
 "${launcher[@]}" -DChromeLoader -DDUAL_LOOKUP -DLINKED_CHROME "$standard" \
     "$stage/desktop/Browser Framework.dylib" -o "$stage/desktop/LinkedChrome"
 "${launcher[@]}" -DChromeLoader -DNOISY -o "$stage/desktop/NoisyChrome"
@@ -158,6 +159,24 @@ intelAssembly=(clang -O2 -arch x86_64 -mmacosx-version-min=15.0 -Wl,-needed_fram
     -install_name "@rpath/Chromium Embedded Framework.framework/Chromium Embedded Framework" \
     -o "$stage/desktop/IntelElectronOnly.dylib"
 
+for prefix in "" Intel; do
+    if [[ -z $prefix ]]; then
+        branch=("${assembly[@]}")
+        library=("${compiler[@]}" "$desktop")
+    else
+        branch=("${intelAssembly[@]}")
+        library=("${intel[@]}")
+    fi
+    "${branch[@]}" -DOWNER_PAIR -o "$stage/desktop/${prefix}OwnFallback"
+    "${branch[@]}" -DOWNER_PAIR -DOTHER_OWNER -o "$stage/desktop/${prefix}OtherFallback"
+    "${branch[@]}" -DNOTES_FIRST -o "$stage/desktop/${prefix}NotesFirst"
+    "${branch[@]}" -DNOTES_FIRST -DMISSING_FIRST -o "$stage/desktop/${prefix}MissingFirst"
+    "${library[@]}" -dynamiclib -DNOTES_PLUGIN -DNOTES_ENTRY -DOMIT_NOTES \
+        -install_name @rpath/Renamed.framework/Renamed -o "$stage/desktop/${prefix}WithoutNotes.dylib"
+done
+"${launcher[@]}" -DCefSplit -DCHROME_FALLBACK -o "$stage/desktop/SplitFallback"
+"${launcher[@]}" -DCefSplit -DCHROME_FALLBACK -DPRINTED_CEF -o "$stage/desktop/PrintedOnly"
+
 # Run the freshly compiled controls before packaging them for read-only scans.
 (
     cd "$stage/desktop"
@@ -173,16 +192,18 @@ intelAssembly=(clang -O2 -arch x86_64 -mmacosx-version-min=15.0 -Wl,-needed_fram
     cp "$browser.dylib" "../controls/Frameworks/$browser.framework/$browser"
     cp "$cef.dylib" "../controls/Frameworks/$cef.framework/$cef"
     cp PrivateCef.dylib "../controls/PrivateFrameworks/$cef.framework/$cef"
-    cp CopiedSystem CopiedPlugin ../controls/MacOS/
+    cp CopiedSystem CopiedPlugin DualLookup BothQueries ../controls/MacOS/
     cp OtherHandle NamedHandle DebugOtherHandle DebugNamedHandle SystemOnly LocalSymbols TwoEngines Printable ChromeFallback ../controls/MacOS/
     cp ResolvedOther ResolvedEntry PositionOther PositionEntry StringOther StringLayout ../controls/MacOS/
     cp SpillOverwrite SpillAdjacent SavedLookup ../controls/MacOS/
+    cp OwnFallback OtherFallback NotesFirst MissingFirst SplitFallback PrintedOnly ../controls/MacOS/
     cd ../controls/MacOS
     check_entry() {
-        local status=0
-        "./$1" >/dev/null || status=$?
-        if [[ $status != "$2" ]]; then
-            echo "$1 returned $status, expected $2" >&2
+        local name=$1 expected=$2 status=0
+        shift 2
+        "./$name" "$@" >/dev/null || status=$?
+        if [[ $status != "$expected" ]]; then
+            echo "$name returned $status, expected $expected" >&2
             exit 1
         fi
     }
@@ -203,10 +224,23 @@ intelAssembly=(clang -O2 -arch x86_64 -mmacosx-version-min=15.0 -Wl,-needed_fram
     test "$(./SystemOnly | tail -1)" = "lookup=0"
     test "$(./LocalSymbols)" = "lookup=0"
     test "$(./TwoEngines)" = "entries=2,1,38"
+    check_entry BothQueries 3
+    check_entry DualLookup 1
+    cp ../../desktop/ChromeOnly.dylib "../Frameworks/$browser.framework/$browser"
+    check_entry DualLookup 154
     test "$(./Printable)" = "executed 153"
+    check_entry NotesFirst 27
+    check_entry MissingFirst 38
+    cp ../../desktop/WithoutNotes.dylib ../Frameworks/Renamed.framework/Renamed
+    check_entry NotesFirst 38
+    check_entry PrintedOnly 27 ../Frameworks/libUnrelated.dylib
+    check_entry SplitFallback 152
     test "$(./ChromeFallback)" = "executed 152"
     cp ../../desktop/ChromeOnly.dylib "../Frameworks/$cef.framework/$cef"
     test "$(./ChromeFallback)" = "executed 154"
+    check_entry SplitFallback 154
+    check_entry OtherFallback 6
+    check_entry OwnFallback 154
     check_entry SavedLookup 154
     cp ../../desktop/ElectronOnly.dylib "../Frameworks/$cef.framework/$cef"
     check_entry SavedLookup 38

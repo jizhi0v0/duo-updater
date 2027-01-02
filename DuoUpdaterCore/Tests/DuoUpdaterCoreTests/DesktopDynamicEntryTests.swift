@@ -61,6 +61,42 @@ private func dynamicBundle() throws -> URL {
         #expect(try runtime(handle: 0) == .chromium)
         #expect(try runtime(handle: 1) == nil)
         #expect(try runtime(handle: 0, skipLookup: true) == nil)
+        // ElectronMain resolves, even though this app has no Electron
+        // payload. Its successful lookup makes ChromeMain unreachable.
+        let both = MachO.image([], cpuType: cpu, exporting: ["_ElectronMain", "_ChromeMain"])
+        try DesktopFixture.write(both, in: app, at: engine)
+        #expect(try runtime(handle: 0) == nil)
+    }
+}
+
+@Test func dynamicFallbackDependsOnTheFirstLookupInItsOwnImage() throws {
+    let app = try dynamicBundle()
+    defer { try? FileManager.default.removeItem(at: app) }
+    try DesktopFixture.electron(in: app, stem: "Editor")
+    let editor = "Frameworks/Editor.framework/Editor"
+    let other = "Frameworks/Other.dylib"
+    let forms: [(MachO.LookupForm, Bool)] = [(.page, false), (.intel, false), (.intel, true)]
+    for (form, nearJump) in forms {
+        let cpu: UInt32 = form == .intel ? 0x0100_0007 : 0x0100_000c
+        let strings = ["ShowNotes", "ElectronMain", "../" + editor, "../" + other]
+        for (first, spill) in [(0, false), (1, false), (0, true), (1, true)] {
+            let loader = MachO.loader(strings: strings, form: form, handle: first,
+                                      fallback: (0, nearJump, false), spillLookup: spill)
+            try DesktopFixture.write(loader, in: app, at: "MacOS/Stub")
+            func writeImage(_ index: Int, withNotes: Bool) throws {
+                var exports = index == 0 ? ["_ElectronMain"] : ["_Other"]
+                if withNotes { exports.append("_ShowNotes") }
+                let binary = MachO.image([], cpuType: cpu, exporting: exports)
+                try DesktopFixture.write(binary, in: app, at: index == 0 ? editor : other)
+            }
+            // Keep ShowNotes available on the unqueried handle. Change
+            // only the queried library's exports between detections.
+            try writeImage(1 - first, withNotes: true)
+            try writeImage(first, withNotes: true)
+            #expect(AppRuntimeDetector.DesktopBundle.installed(at: app)?.engine()?.runtime == nil)
+            try writeImage(first, withNotes: false)
+            #expect(AppRuntimeDetector.DesktopBundle.installed(at: app)?.engine()?.runtime == .electron)
+        }
     }
 }
 
@@ -151,6 +187,40 @@ private func dynamicBundle() throws -> URL {
     try DesktopFixture.write(MachO.image([], exporting: exports), in: app, at: path)
     #expect(try runtime(["ChromeMain"]) == nil)
     #expect(try runtime(apis) == .chromium)
+}
+
+@Test func splitCEFRequiresTheFormattedPathPassedToDlopen() throws {
+    let app = try dynamicBundle()
+    defer { try? FileManager.default.removeItem(at: app) }
+    try DesktopFixture.chromium(in: app)
+    let image = "Chromium Embedded Framework.framework/Chromium Embedded Framework"
+    let versioned = image.replacingOccurrences(of: ".framework/", with: ".framework/Versions/A/")
+    let apis = ["cef_initialize", "cef_execute_process", "cef_shutdown"]
+    func runtime(_ split: MachO.SplitPath, chromeFallback: Bool, leaf: String = image) throws -> AppRuntime? {
+        let arrays = Data(("../Frameworks\0" + leaf + "\0").utf8)
+        let names = chromeFallback ? ["cef_initialize", "ChromeMain"] : apis
+        let loader = MachO.loader(strings: names + ["../Other"], constants: arrays,
+                                  fallback: chromeFallback ? (0, false, false) : nil, split: split)
+        try DesktopFixture.write(loader, in: app, at: "MacOS/Stub")
+        return AppRuntimeDetector.DesktopBundle.installed(at: app)?.engine()?.runtime
+    }
+    for chromeFallback in [false, true] {
+        let exports = chromeFallback ? ["_ChromeMain"] : apis.map { "_" + $0 }
+        try DesktopFixture.write(MachO.image([], exporting: exports), in: app, at: "Frameworks/" + image)
+        #expect(try runtime(.formatted, chromeFallback: chromeFallback) == .chromium)
+        #expect(try runtime(.unbound, chromeFallback: chromeFallback) == nil)
+        #expect(try runtime(.otherDirectory, chromeFallback: chromeFallback) == nil)
+        #expect(try runtime(.otherBuffer, chromeFallback: chromeFallback) == nil)
+        #expect(try runtime(.formatted, chromeFallback: chromeFallback, leaf: versioned) == nil)
+    }
+    let root = app.appendingPathComponent("Contents/Frameworks/Chromium Embedded Framework.framework")
+    let version = root.appendingPathComponent("Versions/A")
+    try FileManager.default.createDirectory(at: version, withIntermediateDirectories: true)
+    for name in ["Chromium Embedded Framework", "Resources"] {
+        try FileManager.default.moveItem(at: root.appendingPathComponent(name), to: version.appendingPathComponent(name))
+    }
+    #expect(try runtime(.formatted, chromeFallback: true, leaf: versioned) == .chromium)
+    #expect(try runtime(.formatted, chromeFallback: true) == nil)
 }
 
 @Test func splitCEFDirectoryBelongsToTheImageArray() throws {

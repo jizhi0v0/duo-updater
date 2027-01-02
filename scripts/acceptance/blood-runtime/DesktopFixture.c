@@ -26,7 +26,9 @@ int Forward(void) { return ElectronMain(); }
 int ElectronMain(void) { return 38; }
 #endif
 #endif
+#ifndef OMIT_NOTES
 int ShowNotes(void) { return 27; }
+#endif
 #elif defined(ELECTRON_ONLY)
 __attribute__((used)) static const char ua[] = "ua Electron/41.4.1";
 int ElectronMain(void) { return 38; }
@@ -235,7 +237,13 @@ int main(int argc, char **argv) {
     puts("ElectronMain");
 #endif
     void *lib = dlopen(chrome.path, RTLD_LAZY);
-#ifdef DUAL_LOOKUP
+#ifdef BOTH_QUERIES
+    if (!lib) return 4;
+    int (*electron)(void) = dlsym(lib, "ElectronMain");
+    int (*chromeMain)(void) = dlsym(lib, "ChromeMain");
+    if (!electron || !chromeMain) return 6;
+    return electron() + chromeMain();
+#elif defined(DUAL_LOOKUP)
     int (*entry)(void) = lib ? dlsym(lib, "ElectronMain") : 0;
 #ifdef LINKED_CHROME
     return entry ? ChromeMain() : 0;
@@ -248,7 +256,17 @@ int main(int argc, char **argv) {
 #endif
 #elif defined(CefLoader) || defined(CefWrong) || defined(CefSplit)
 #ifdef CefSplit
-#ifdef PREFIXED_ROOT
+#ifdef CHROME_FALLBACK
+    puts(directory);
+    puts(image);
+    char path[256];
+#ifdef PRINTED_CEF
+    if (argc < 2) return 5;
+    snprintf(path, sizeof(path), "%s", argv[1]);
+#else
+    snprintf(path, sizeof(path), "%s/%s", directory, image);
+#endif
+#elif defined(PREFIXED_ROOT)
     char path[sizeof(parts.active) + sizeof(parts.image)];
     snprintf(path, sizeof(path), "%s/%s", parts.active, parts.image);
 #else
@@ -282,10 +300,18 @@ int main(int argc, char **argv) {
     if (!lib) return 3;
     int (*start)(void) = dlsym(lib, "cef_initialize");
     if (!start || !dlsym(lib, "cef_execute_process") || !dlsym(lib, "cef_shutdown")) {
+#ifdef PRINTED_CEF
+        start = dlsym(lib, "ShowNotes");
+#else
         start = dlsym(lib, "ChromeMain");
+#endif
     }
+#ifdef CefSplit
+    return start ? start() : 6;
+#else
     if (!start) return 3;
     printf("executed %d\n", start());
+#endif
 #else
     return lib && dlsym(lib, "cef_initialize") && dlsym(lib, "cef_execute_process") && dlsym(lib, "cef_shutdown");
 #endif

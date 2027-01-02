@@ -74,6 +74,7 @@ struct MachO {
     }
 
     enum LookupForm { case page, relative, intel }
+    enum SplitPath { case formatted, unbound, otherBuffer, otherDirectory }
 
     /// Each dlopen saves a separate handle. Only the selected handle flows
     /// into dlsym. Strings outside opens and lookups model diagnostic text.
@@ -81,7 +82,8 @@ struct MachO {
         strings: [String], constants: Data = Data(), lookups: [String]? = nil,
         form: LookupForm = .page, padding: Int = 0, secondStub: UInt32 = 1,
         opens: [String]? = nil, handle: Int = 0, customDlsym: Bool = false,
-        fallback: (handle: Int, nearJump: Bool, skipLookup: Bool)? = nil
+        fallback: (handle: Int, nearJump: Bool, skipLookup: Bool)? = nil,
+        split: SplitPath = .formatted, spillLookup: Bool = false
     ) -> Data {
         var commands: [Command] = [.loadDylib(DesktopFixture.appKit), .loadDylib("/usr/lib/libSystem.B.dylib")]
         if customDlsym { commands.append(.loadDylib("@rpath/Plugin.dylib")) }
@@ -108,7 +110,10 @@ struct MachO {
             paths = strings.filter { $0.contains("/") }.map { offsets[$0]! }
         }
         precondition(paths.count <= 2 && (0...1).contains(handle))
-        let openSize = paths.reduce(0) { $0 + ($1 == nil ? 16 : 20) }
+        let formatsPath = paths.contains(nil) && split != .unbound
+        let formatOffset = UInt32(cstrings.count)
+        if formatsPath { cstrings.append(contentsOf: "%s/%s\0".utf8) }
+        let openSize = paths.reduce(0) { $0 + ($1 == nil ? 16 : 20) } + (formatsPath ? 40 : 0)
         let lookupSize = form == .intel ? 15 : 16
         var branch = Data()
         if let fallback {
@@ -117,7 +122,12 @@ struct MachO {
             // negative control jumps directly to the final RET instead.
             let skip = fallback.skipLookup ? lookupSize : 0
             if form == .intel {
-                branch.append(contentsOf: [0x48, 0x85, 0xc0]) // TEST RAX, RAX
+                if spillLookup {
+                    // Spill RAX and test the value reloaded into R9.
+                    branch.append(contentsOf: [0x48, 0x89, 0x45, 0xf0, 0x4c, 0x8b, 0x4d, 0xf0, 0x4d, 0x85, 0xc9])
+                } else {
+                    branch.append(contentsOf: [0x48, 0x85, 0xc0]) // TEST RAX, RAX
+                }
                 if fallback.nearJump {
                     branch.append(contentsOf: [0x0f, 0x84])
                     branch.le(UInt32(3 + skip))
@@ -126,8 +136,14 @@ struct MachO {
                 }
                 branch.append(contentsOf: [0xff, 0xd0, 0xc3]) // CALL RAX; RET
             } else {
-                // MOV X22, X0; CBZ X22, fallback; BLR X22; RET
-                branch.le(0xaa00_03f6, 0xb400_0016 | (UInt32(3 + skip / 4) << 5), 0xd63f_02c0, 0xd65f_03c0)
+                if spillLookup {
+                    // STR X0, [SP, #16]; LDR X22, [SP, #16]; ADRP X1, page
+                    branch.le(0xf900_0be0, 0xf940_0bf6, 0x9000_0001)
+                } else {
+                    branch.le(0xaa00_03f6) // MOV X22, X0
+                }
+                // CBZ X22, fallback; BLR X22; RET
+                branch.le(0xb400_0016 | (UInt32(3 + skip / 4) << 5), 0xd63f_02c0, 0xd65f_03c0)
             }
         }
         // Padding places the first name load at the requested offset.
@@ -136,10 +152,13 @@ struct MachO {
         let segmentSize: UInt32 = 72 + 4 * 80
         let text = UInt32(libraries.count) + segmentSize + 24 + 80
         let stubs = text + UInt32(nops + openSize + names.count * lookupSize + branch.count + 4)
-        let pool = stubs + 24
+        let count: UInt32 = formatsPath ? 3 : 2
+        let pool = stubs + count * 12
         let arrays = pool + UInt32(cstrings.count)
         let symbolOffset = (arrays + UInt32(constants.count) + 7) & ~7
-        let symbols = Data("\0_dlopen\0_dlsym\0".utf8)
+        var symbols = Data("\0_dlopen\0_dlsym\0".utf8)
+        let formatSymbol = UInt32(symbols.count)
+        if formatsPath { symbols.append(contentsOf: "_snprintf\0".utf8) }
         func field(_ name: String) {
             body.append(contentsOf: name.utf8)
             body.append(Data(count: 16 - name.utf8.count))
@@ -154,11 +173,11 @@ struct MachO {
             body.le(start, 1, size, 0, start, alignment, 0, 0, flags, 0, stubSize, 0)
         }
         section("__text", at: text, size: stubs - text, alignment: 2, flags: 0x8000_0400)
-        section("__stubs", at: stubs, size: 24, alignment: form == .intel ? 0 : 2, flags: 0x8000_0408, stubSize: 12)
+        section("__stubs", at: stubs, size: count * 12, alignment: form == .intel ? 0 : 2, flags: 0x8000_0408, stubSize: 12)
         section("__cstring", at: pool, size: UInt32(cstrings.count), flags: 2)
         section("__const", at: arrays, size: UInt32(constants.count))
-        body.le(2, 24, symbolOffset, 2, symbolOffset + 40, UInt32(symbols.count))
-        body.le(0xb, 80, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, symbolOffset + 32, 2, 0, 0, 0, 0)
+        body.le(2, 24, symbolOffset, count, symbolOffset + count * 20, UInt32(symbols.count))
+        body.le(0xb, 80, 0, 0, 0, 0, 0, count, 0, 0, 0, 0, 0, 0, symbolOffset + count * 16, count, 0, 0, 0, 0)
         var file = Data()
         let cpu: UInt32 = form == .intel ? 0x0100_0007 : 0x0100_000c
         file.le(0xfeed_facf, cpu, 0, 2, UInt32(commands.count + 3), UInt32(body.count), 0x80, 0)
@@ -172,7 +191,7 @@ struct MachO {
             let pc = UInt32(file.count)
             switch form {
             case .page:
-                // ADRP and ADD directly into X0 or X1.
+                // ADRP and ADD directly into the destination register.
                 let page = (address >> 12) - (pc >> 12)
                 file.le(0x9000_0000 | ((page & 3) << 29) | ((page >> 2) << 5) | argument,
                         0x9100_0000 | ((address & 0xfff) << 10) | (argument << 5) | argument)
@@ -199,7 +218,20 @@ struct MachO {
                 literal(pool + offset, argument: 0)
             } else {
                 precondition(form != .intel)
-                file.le(0x9100_83e0) // ADD X0, SP, #32
+                if formatsPath {
+                    // The first directory and last array are the two variadic
+                    // arguments. Other constant arrays remain in the image.
+                    let root = constants.range(of: Data("../".utf8))!.lowerBound
+                    let image = constants.dropLast().lastIndex(of: 0)! + 1
+                    literal(arrays + UInt32(image), argument: 8)
+                    let directory = split == .otherDirectory ? pool + offsets["../Other"]! : arrays + UInt32(root)
+                    literal(directory, argument: 9)
+                    file.le(0xa900_23e9) // STP X9, X8, [SP]
+                    literal(pool + formatOffset, argument: 2)
+                    file.le(0x9100_83e0, 0x5280_2001) // ADD X0, SP, #32; MOV W1, #256
+                    call(stubs + 24) // snprintf
+                }
+                file.le(split == .otherBuffer ? 0x9104_83e0 : 0x9100_83e0) // ADD X0, SP, #288 or #32
             }
             if form == .intel {
                 file.append(contentsOf: [0xbe, 2, 0, 0, 0]) // MOV $2, %esi
@@ -224,12 +256,14 @@ struct MachO {
         }
         file.le(form == .intel ? 0x9090_90c3 : 0xd65f_03c0) // RET and padding
         precondition(file.count == stubs)
-        file.append(Data(count: 24)) // Only the indirect symbol table identifies the stubs.
+        file.append(Data(count: Int(count * 12))) // Only the indirect symbol table identifies the stubs.
         file.append(cstrings)
         file.append(constants)
         file.append(Data(count: Int(symbolOffset) - file.count))
         file.le(1, 0x0200_0001, 0, 0, 9, customDlsym ? 0x0300_0001 : 0x0200_0001, 0, 0)
+        if formatsPath { file.le(formatSymbol, 0x0200_0001, 0, 0) }
         file.le(0, secondStub) // _dlopen, normally _dlsym
+        if formatsPath { file.le(2) }
         return file + symbols
     }
 

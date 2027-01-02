@@ -5,10 +5,20 @@
 .globl _main
 _main:
     pushq %rbx
+#ifdef OWNER_PAIR
+    pushq %r12
+    subq $8, %rsp
+#endif
     leaq Ltarget(%rip), %rdi
     movl $1, %esi
     callq _dlopen
     movq %rax, %rbx
+#ifdef OWNER_PAIR
+    leaq Lother(%rip), %rdi
+    movl $1, %esi
+    callq _dlopen
+    movq %rax, %r12
+#endif
     movq %rbx, %rdi
     leaq Lentry(%rip), %rsi
     callq _dlsym
@@ -19,19 +29,36 @@ _main:
     je Lfallback
 #endif
     callq *%rax
+#ifdef OWNER_PAIR
+    jmp Ldone
+#else
     popq %rbx
     retq
+#endif
 Lfallback:
+#ifdef OTHER_OWNER
+    movq %r12, %rdi
+#else
     movq %rbx, %rdi
+#endif
     leaq Lsecond(%rip), %rsi
     callq _dlsym
     testq %rax, %rax
     je Lfailed
     callq *%rax
+#ifdef OWNER_PAIR
+    jmp Ldone
+#else
     popq %rbx
     retq
+#endif
 Lfailed:
     movl $6, %eax
+#ifdef OWNER_PAIR
+Ldone:
+    addq $8, %rsp
+    popq %r12
+#endif
     popq %rbx
     retq
 #else
@@ -66,7 +93,15 @@ _main:
     mov w1, #1
     bl _dlopen
     mov x19, x0
-#ifdef SPILL
+#ifdef OWNER_PAIR
+    str x21, [sp, #24]
+    adrp x0, Lother@PAGE
+    add x0, x0, Lother@PAGEOFF
+    mov w1, #1
+    bl _dlopen
+    mov x21, x0
+    mov x0, x19
+#elif defined(SPILL)
     str x0, [sp, #16]
     adrp x0, Lother@PAGE
     add x0, x0, Lother@PAGEOFF
@@ -86,6 +121,12 @@ _main:
 #ifdef SPILL
     cbz x0, Lfallback
     blr x0
+#elif defined(NOTES_FIRST) && !defined(MISSING_FIRST)
+    str x0, [sp, #16]
+    ldr x20, [sp, #16]
+    adrp x1, Lsecond@PAGE
+    cbz x20, Lfallback
+    blr x20
 #else
     mov x20, x0
     cbz x0, Lfallback
@@ -93,7 +134,11 @@ _main:
 #endif
     b Ldone
 Lfallback:
+#ifdef OTHER_OWNER
+    mov x0, x21
+#else
     mov x0, x19
+#endif
     adrp x1, Lsecond@PAGE
     add x1, x1, Lsecond@PAGEOFF
     bl _dlsym
@@ -103,6 +148,9 @@ Lfallback:
 Lfailed:
     mov w0, #6
 Ldone:
+#ifdef OWNER_PAIR
+    ldr x21, [sp, #24]
+#endif
     ldp x19, x20, [sp]
 #ifdef STRING_LAYOUT
     ldp x29, x30, [sp, #48]
@@ -115,6 +163,15 @@ Ldone:
 #endif
 
 .section __TEXT,__cstring,cstring_literals
+#ifdef NOTES_FIRST
+Ltarget: .asciz "../Frameworks/Renamed.framework/Renamed"
+#ifdef MISSING_FIRST
+Lentry: .asciz "NoSuchEntry"
+#else
+Lentry: .asciz "ShowNotes"
+#endif
+Lsecond: .asciz "ElectronMain"
+#else
 Lentry: .asciz "ElectronMain"
 #ifdef STRING_LAYOUT
 Lsecond: .asciz "ShowNotes"
@@ -125,4 +182,8 @@ Lsecond: .asciz "ShowNotes"
 #else
 Ltarget: .asciz "../Frameworks/Chromium Embedded Framework.framework/Chromium Embedded Framework"
 Lsecond: .asciz "ChromeMain"
+#endif
+#ifdef OWNER_PAIR
+Lother: .asciz "../Frameworks/libUnrelated.dylib"
+#endif
 #endif

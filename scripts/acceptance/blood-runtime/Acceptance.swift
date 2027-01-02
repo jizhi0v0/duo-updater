@@ -262,7 +262,7 @@ enum BloodRuntimeProbe {
                 if components.isEmpty && text.contains(String(localized: "Bundled components")) {
                     return false
                 }
-                return version == "0.8.0" || !text.contains("0.8.0")
+                return ["0.8.0", "0.8.1"].allSatisfy { $0 == version || !text.contains($0) }
             }
         }
         try await open(nsh)

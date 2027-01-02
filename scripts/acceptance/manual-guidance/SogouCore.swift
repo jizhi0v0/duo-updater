@@ -300,6 +300,7 @@ public enum SogouLab {
     public struct State: Sendable {
         public var phase: Phase = .ready
         public var launches = 0, notices = 0, checks = 0, heads = 0, signals = 0
+        public var resumedSearch = false
         public var invalid = false
     }
     static let store = Mutex(State())
@@ -410,6 +411,13 @@ public enum SogouLab {
         guard path == "/Library/Input Methods/SogouInput.app/Contents6.25.5.12049" else { return nil }
         // A leftover stage exists before the click and throughout transfer.
         return .init(device: 1, inode: state.phase == .staging ? 201 : 200)
+    }
+    static func downloadNames(atPath path: String) throws -> [String] {
+        let names = try FileManager.default.contentsOfDirectory(atPath: path)
+        store.withLock {
+            if $0.phase == .unknownLength && $0.heads == 1 { $0.resumedSearch = true }
+        }
+        return names
     }
     static func head(_ request: URLRequest) -> Int64?? {
         store.withLock {

@@ -1,6 +1,7 @@
 {
   "paths": [
     "App/Resources/Localizable.xcstrings",
+    "App/Resources/RemoteInventory.xcstrings",
     "App/Sources/RemoteLinuxWorkbench.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/RemoteLinux/LinuxInventoryCache.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/RemoteLinux/RemoteLinuxClient.swift"

@@ -1,6 +1,7 @@
 {
   "paths": [
     "App/Resources/Localizable.xcstrings",
+    "App/Resources/RuntimeDetails.xcstrings",
     "App/Sources/CLIRuntimeTag.swift",
     "App/Sources/CLIToolPresentation.swift",
     "App/Sources/CLIToolsWorkbench.swift",

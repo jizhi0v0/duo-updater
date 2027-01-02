@@ -638,6 +638,8 @@ replace(sg, 'FileManager.default.homeDirectoryForCurrentUser\n            .appen
         'SogouLab.folder')
 replace(sg, 'CLIToolProcesses.fileID(Self.bundle.path + "/Contents" + target)',
         'SogouLab.staging(Self.bundle.path + "/Contents" + target)')
+replace(sg, 'FileManager.default.contentsOfDirectory(atPath: folder.path)',
+        'SogouLab.downloadNames(atPath: folder.path)')
 # Interpose every signal, including any nonzero request. The isolated export
 # must never terminate a real app through AppKit or Apple events either.
 import re

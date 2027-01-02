@@ -693,12 +693,12 @@ private struct RemoteGroupSummary: View {
             }
             .lineLimit(1)
             if let oldest = cached.min() {
-                Text("Cached inventory · \(oldest.formatted())")
+                Text("Cached inventory · \(oldest.formatted())", tableName: "RemoteInventory")
             }
             if states.contains(where: { _, state in
                 state.source.supports(.list) && state.snapshots[.list] == nil && !state.pending.contains(.list)
             }) {
-                Text("Refresh to load installed packages")
+                Text("Refresh to load installed packages", tableName: "RemoteInventory")
             }
         }
         .font(.caption)

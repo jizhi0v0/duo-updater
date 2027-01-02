@@ -70,6 +70,8 @@ targets:
         buildPhase: resources
       - path: ../App/Resources/Localizable.xcstrings
         buildPhase: resources
+      - path: ../App/Resources/RuntimeDetails.xcstrings
+        buildPhase: resources
     dependencies:
       - package: DuoUpdaterCore
       - package: Sparkle

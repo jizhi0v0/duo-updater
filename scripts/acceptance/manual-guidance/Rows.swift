@@ -3933,12 +3933,15 @@ private func checkNativeSogou(_ model: AppListModel, language: Language) async t
             try await waitFor("No HEAD") { SogouLab.state.heads == 1 }
             try require(model.installing[old.id] == .checking, "Invented a percentage")
             try fm.removeItem(at: tmp)
-            try await Task.sleep(for: .milliseconds(160))
+            // Reusing the path before the observer sees its removal keeps
+            // the first transfer's unknown length, even after the file grows.
+            try await waitFor("Did not resume searching after removal") { SogouLab.state.resumedSearch }
             SogouLab.set(.ready)
             try Data(repeating: 1, count: 42).write(to: tmp)
             try await waitFor("Missing 42% download") {
                 ButtonInfo.current().labels.contains("42%") && ButtonInfo.current().buttons.count == 1
             }
+            try require(SogouLab.state.heads == 2, "Missing length check for the new transfer")
             try ButtonInfo.current().buttons[0].press()
             try await waitFor("Progress lost after refresh") {
                 let ui = ButtonInfo.current()

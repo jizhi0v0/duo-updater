@@ -150,7 +150,7 @@ enum BloodRuntimeProbe {
         let tag = RuntimeTag(runtime: .native, frameworks: native.linkedFrameworks, buildSDK: native.buildSDK)
         let rows = tag.detailRows(components: [])
         precondition(rows.map(\.kind) == [.interface, .linked, .sdk])
-        precondition(rows[0].value == String(localized: "Native Mac controls with AppKit or SwiftUI."))
+        precondition(rows[0].value == String(localized: "Native Mac controls with AppKit or SwiftUI.", table: "RuntimeDetails"))
         precondition(rows[1].value == ListFormatter.localizedString(byJoining: ["AppKit", "SwiftUI", "WebKit"]))
         precondition(rows[2].value == "macOS \(native.buildSDK!.version)")
         print("CASE tech-stack-native-links")
@@ -166,14 +166,39 @@ enum BloodRuntimeProbe {
             let typical = RuntimeTag(runtime: runtime).detailRows(components: [])
             precondition(typical.map(\.kind) == [.interface] && typical[0].value.contains(engine))
         }
-        let titles = [String(localized: "Typical interface"), String(localized: "Linked Apple frameworks"),
-                      String(localized: "Bundled components"), String(localized: "Build SDK")]
+        let titleKeys = ["Typical interface", "Linked Apple frameworks", "Bundled components", "Build SDK"]
+        let titles = titleKeys.map { Bundle.main.localizedString(forKey: $0, value: nil, table: "RuntimeDetails") }
         let allRows = tag.detailRows(components: [RuntimeComponent(id: "test", name: "Sample")])
         precondition(allRows.map(\.title) == titles)
+        let descriptions: [(AppRuntime, String)] = [
+            (.electron, "Web content rendered by the bundled Chromium engine."),
+            (.tauri, "Web content shown in the system WebView."),
+            (.mygo, "Web content in the system WebView or a custom-drawn interface."),
+            (.fyne, "Controls drawn by the framework itself."),
+            (.blood, "Native desktop interface."),
+            (.nsh, "Native AppKit controls or a custom interface drawn by GPUI."),
+            (.qt, "Qt can draw controls with Qt Widgets or Qt Quick."),
+            (.chromium, "Web content rendered by Chromium."),
+            (.catalyst, "Native iOS controls adapted for the Mac with Mac Catalyst."),
+            (.iOSApp, "An iPhone or iPad interface running on Apple silicon."),
+            (.reactNative, "React Native maps interface elements to native iOS controls on Apple silicon."),
+            (.native, "Native Mac controls with AppKit or SwiftUI.")
+        ]
+        for (runtime, key) in descriptions {
+            let rows = RuntimeTag(runtime: runtime).detailRows(components: [])
+            let expected = Bundle.main.localizedString(forKey: key, value: nil, table: "RuntimeDetails")
+            precondition(rows.first?.kind == .interface && rows.first?.value == expected, key)
+        }
+        for language in Bundle.main.localizations where language != "en" && language != "Base" {
+            let bundle = Bundle(path: Bundle.main.path(forResource: language, ofType: "lproj")!)!
+            for key in titleKeys + descriptions.map({ $0.1 }) {
+                let text = bundle.localizedString(forKey: key, value: "<missing>", table: "RuntimeDetails")
+                precondition(text != "<missing>" && !text.isEmpty, "\(language) / \(key)")
+            }
+        }
         let chinese = Bundle(path: Bundle.main.path(forResource: "zh-Hans", ofType: "lproj")!)!
-        let keys = ["Typical interface", "Linked Apple frameworks", "Bundled components", "Build SDK",
-                    "Native AppKit controls or a custom interface drawn by GPUI.", "Native desktop interface."]
-        precondition(keys.map { chinese.localizedString(forKey: $0, value: nil, table: nil) } ==
+        let keys = titleKeys + ["Native AppKit controls or a custom interface drawn by GPUI.", "Native desktop interface."]
+        precondition(keys.map { chinese.localizedString(forKey: $0, value: nil, table: "RuntimeDetails") } ==
             ["典型界面技术", "已链接的 Apple 框架", "随包组件", "构建 SDK",
              "可使用 AppKit 原生控件，也可由 GPUI 自行绘制界面。", "原生桌面界面。"])
         print("CASE tech-stack-layout")
@@ -242,7 +267,7 @@ enum BloodRuntimeProbe {
             let runtime = app.runtime!
             let label = RuntimeTag.help(runtime)
             try await wait("Previous detail stayed open or mark missing") {
-                $0.buttons[label] != nil && !$0.labels.joined().contains(String(localized: "Build SDK"))
+                $0.buttons[label] != nil && !$0.labels.joined().contains(String(localized: "Build SDK", table: "RuntimeDetails"))
             }
             // Let AppKit finish dismissing the previous popover before pressing the mark again.
             try await Task.sleep(for: .milliseconds(350))
@@ -259,7 +284,7 @@ enum BloodRuntimeProbe {
                       }) else { return false }
                 if let version, !text.contains(version) { return false }
                 if !components.contains(where: { $0.name == "WKWebView" }) && text.contains("WKWebView") { return false }
-                if components.isEmpty && text.contains(String(localized: "Bundled components")) {
+                if components.isEmpty && text.contains(String(localized: "Bundled components", table: "RuntimeDetails")) {
                     return false
                 }
                 return ["0.8.0", "0.8.1"].allSatisfy { $0 == version || !text.contains($0) }

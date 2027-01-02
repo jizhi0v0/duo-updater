@@ -559,7 +559,7 @@ private enum CountAcceptance {
                 if !hasOnlyCurrentReason(labels) { failures.append("\(prefix) indexes expected only: \(reason)") }
 
                 try toggleIndexes(in: window)
-                let folded = try visibleText(in: window, containing: Label(.host, latest), excluding: indexes)
+                let folded = try visibleText(in: window, containing: Label(.host, latest), excluding: { $0 == indexes })
                 if !status.allSatisfy({ folded.matches(Label(.host, $0)) })
                     || !folded.text.filter(isUnresolvedCount).isEmpty || !folded.text.isDisjoint(with: stale) {
                     failures.append("\(prefix) incorrect collapsed status: \(folded.values)")
@@ -622,24 +622,36 @@ private enum CountAcceptance {
         try schedule.get()
         let saved = Date(timeIntervalSince1970: 1_700_000_000)
         try model.restoreSample(device, date: saved)
-        let cached = (english ? "Cached inventory · " : "已缓存列表 · ") + saved.formatted()
-        let restored = try visibleText(in: window, containing: Label(.summary, cached))
+        let cachedPrefix = english ? "Cached inventory · " : "已缓存列表 · "
+        let restored = try visibleText(in: window, containing: Label(.summary, cachedPrefix + saved.formatted()))
         guard restored.matches(Label(.summary, noUpdates)) else { throw CountFailure("Missing fresh check") }
         try model.exerciseInventory(device, saved: saved) { date in
-            let prefix = english ? "Cached inventory · " : "已缓存列表 · "
             if let date {
-                _ = try visibleText(in: window, containing: Label(.summary, prefix + date.formatted()))
+                _ = try visibleText(in: window, containing: Label(.summary, cachedPrefix + date.formatted()))
             } else {
                 let count = english ? "1 installed package · " : "1 个已安装软件包 · "
                 let latest = count + saved.addingTimeInterval(86400).formatted()
                 let live = try visibleText(in: window, containing: Label(.host, latest))
                 guard live.matches(Label(.summary, noUpdates)),
-                      !live.text.contains(where: { $0.hasPrefix(prefix) }) else { throw CountFailure("Stale cached label") }
+                      !live.text.contains(where: { $0.hasPrefix(cachedPrefix) }) else { throw CountFailure("Stale cached label") }
             }
         }
         try model.changePeer(device)
         let prompt = english ? "Refresh to load installed packages" : "刷新以加载已安装的软件包"
-        _ = try visibleText(in: window, containing: Label(.summary, prompt), excluding: cached)
+        // The restore just before the peer change uses a newer timestamp.
+        _ = try visibleText(in: window, containing: Label(.summary, prompt),
+                            excluding: { $0.hasPrefix(cachedPrefix) })
+        for locale in Bundle.main.localizations where locale != "en" && locale != "Base" {
+            guard let path = Bundle.main.path(forResource: locale, ofType: "lproj"),
+                  let bundle = Bundle(path: path) else { throw CountFailure("Missing \(locale) resources") }
+            let format = bundle.localizedString(forKey: "Cached inventory · %@", value: "<missing>", table: "RemoteInventory")
+            let refresh = bundle.localizedString(forKey: "Refresh to load installed packages",
+                                                 value: "<missing>", table: "RemoteInventory")
+            guard String(format: format, "sample-date").contains("sample-date"),
+                  !refresh.isEmpty, refresh != "<missing>" else {
+                throw CountFailure("Incomplete inventory translations for \(locale)")
+            }
+        }
         print("CASE \(prefix)-inventory")
         if !failures.isEmpty { throw CountFailure(failures.joined(separator: "\n")) }
     }
@@ -698,7 +710,8 @@ private enum CountAcceptance {
         }
     }
 
-    private static func visibleText(in window: NSWindow, containing marker: Label, excluding hidden: String? = nil) throws -> Snapshot {
+    private static func visibleText(in window: NSWindow, containing marker: Label,
+                                    excluding hidden: (String) -> Bool = { _ in false }) throws -> Snapshot {
         let deadline = Date().addingTimeInterval(4)
         var previous = Snapshot()
         repeat {
@@ -710,7 +723,7 @@ private enum CountAcceptance {
                       let text = attribute(item, kAXValueAttribute) as? String else { continue }
                 current.values.insert(Label(region, text))
             }
-            if current.matches(marker), current == previous, hidden.map({ !current.text.contains($0) }) ?? true {
+            if current.matches(marker), current == previous, !current.text.contains(where: hidden) {
                 return current
             }
             previous = current

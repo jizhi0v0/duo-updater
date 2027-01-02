@@ -50,7 +50,7 @@ private struct VersionBundle {
     ///
     /// - Parameters:
     ///   - stampedAt: a fixed modification date, for the one test that needs two
-    ///     different payloads to look identical to the cache key.
+    ///     different payloads to have identical sizes and modification dates.
     func executable(_ name: String, containing text: String, stampedAt stamp: Date? = nil) throws {
         let macos = bundle.appendingPathComponent("Contents/MacOS")
         try FileManager.default.createDirectory(at: macos, withIntermediateDirectories: true)
@@ -199,20 +199,13 @@ private struct VersionBundle {
     #expect(b.version(.chromium, scanning: false) == nil)
 }
 
-@Test(.enabled(if: geteuid() != 0, "chmod 000 does not stop root, and these turn on a read failing"))
-func anAnswerIsRememberedAgainstTheBinaryItWasReadFrom() throws {
-    // The expensive readers walk a whole binary; asking twice for a binary that has
-    // not changed must not pay twice. Taking away read permission between the two
-    // is how the test tells a remembered answer from a fresh one: `stat` still
-    // succeeds so the key is unchanged, while a re-read would fail and return nil.
-    // Deleting the file would not do — that changes the key rather than the answer.
+@Test func anAnswerIsRememberedAgainstTheBinaryItWasReadFrom() throws {
     let b = try VersionBundle("Shell"); defer { b.cleanUp() }
     try b.executable("Shell", containing: "registry/src/index/tauri-2.11.5/src/lib.rs")
+    #expect(b.version(.tauri, scanning: false) == nil)
     #expect(b.version(.tauri) == "2.11.5")
-
-    let executable = b.bundle.appendingPathComponent("Contents/MacOS/Shell")
-    try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: executable.path)
-    #expect(b.version(.tauri) == "2.11.5", "same binary — the remembered answer stands")
+    // A cache hit is the only way to answer when a fresh scan is disabled.
+    #expect(b.version(.tauri, scanning: false) == "2.11.5")
 }
 
 @Test func aRewrittenBinaryIsANewQuestionEvenUnderTheSameAppVersion() throws {
@@ -406,22 +399,18 @@ private func probe(_ steps: [ScriptedReads.Step],
 private let stamp = Date(timeIntervalSince1970: 1_700_000_000)
 
 @Test func aProvenAbsenceIsRememberedToo() throws {
-    // The expensive answer, and the one a scan pays for on every cargo-bundled
-    // WebView app that turns out not to be Tauri: proving the crate is absent means
-    // reading the binary end to end. Longbridge's is 262 MB.
-    //
-    // Nil is indistinguishable from a failed read at the call site, so this cannot
-    // be tested by breaking the file — it swaps the contents for a version that
-    // *would* match while restoring the size and modification date, so the key is
-    // unchanged. A second reader that answers 2.9.9 did not use the cache. (This
-    // caught a real bug: `read(upToCount:)` returns nil at EOF, so an earlier draft
-    // reported every completed walk as unreadable and cached nothing at all.)
+    // Distinguish a cached negative from a read failure using the
+    // production disk store. A rewrite preserving size and mtime must
+    // then invalidate it in both caches.
     let b = try VersionBundle("Shell"); defer { b.cleanUp() }
     try b.executable("Shell", containing: "registry/src/index/wry-0.53.3/src/lib.rs", stampedAt: stamp)
     #expect(b.version(.tauri) == nil)
 
     let executable = b.bundle.appendingPathComponent("Contents/MacOS/Shell")
     let before = try FileManager.default.attributesOfItem(atPath: executable.path)
+    let identity = try #require(RuntimeImage.Identity(at: executable)?.cacheKey)
+    let absence = TauriProofStore.shared.lookup(forBundleAt: b.bundle.path, identity: identity)
+    #expect(absence == .some(nil))
     try b.executable("Shell", containing: "registry/src/index/tauri-2.9.9/src/lib.r", stampedAt: stamp)
     let after = try FileManager.default.attributesOfItem(atPath: executable.path)
     try #require(after[.size] as? NSNumber == before[.size] as? NSNumber,
@@ -429,7 +418,8 @@ private let stamp = Date(timeIntervalSince1970: 1_700_000_000)
     try #require(after[.modificationDate] as? Date == stamp,
                  "and the same modification date — restoring one is lossy, so both are stamped")
 
-    #expect(b.version(.tauri) == nil, "the proven absence is remembered, not walked again")
+    #expect(RuntimeImage.Identity(at: executable)?.cacheKey != identity)
+    #expect(b.version(.tauri) == "2.9.9")
 }
 
 // MARK: - Disk persistence for `.tauri` (`TauriProofStore`)
@@ -445,7 +435,7 @@ private let stamp = Date(timeIntervalSince1970: 1_700_000_000)
     let b = try VersionBundle("DiskCached"); defer { b.cleanUp() }
     try b.executable("DiskCached", containing: "registry/src/index/tauri-2.11.5/src/lib.rs")
     let executable = b.bundle.appendingPathComponent("Contents/MacOS/DiskCached")
-    let identity = try #require(RuntimeVersion.executableIdentity(of: executable))
+    let identity = try #require(RuntimeImage.Identity(at: executable)?.cacheKey)
 
     // Plant a disk answer that disagrees with what the binary actually
     // contains. Returning it — rather than the real 2.11.5 — is the only way
@@ -470,10 +460,10 @@ func anUnreadableBinaryLeavesNoDiskRecordBehind() throws {
     let b = try VersionBundle("Locked"); defer { b.cleanUp() }
     try b.executable("Locked", containing: "registry/src/index/tauri-2.11.5/src/lib.rs")
     let executable = b.bundle.appendingPathComponent("Contents/MacOS/Locked")
-    let identity = try #require(RuntimeVersion.executableIdentity(of: executable),
+    try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: executable.path)
+    let identity = try #require(RuntimeImage.Identity(at: executable)?.cacheKey,
                                  "identity comes from stat, which chmod 000 does not block")
 
-    try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: executable.path)
     defer {
         try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: executable.path)
     }

@@ -3,9 +3,7 @@ import Foundation
 @testable import DuoUpdaterCore
 
 /// Assemble a throwaway `.app` whose *layout* carries the markers under test.
-/// The executable is a stub file — every rule that needs a real Mach-O goes
-/// through the injected library reader instead, so these tests never depend on
-/// what happens to be installed on the machine running them.
+/// Rust tests replace the stub executable with a synthetic Mach-O.
 private struct BundleBuilder {
     let root: URL
 
@@ -21,8 +19,7 @@ private struct BundleBuilder {
     ///   - frameworks: names to create under `Contents/Frameworks`.
     ///   - directories: extra directories relative to `Contents` (`jbr`, `Java`, …).
     ///   - files: extra files relative to `Contents` (`Resources/app.asar`).
-    ///   - executableContents: bytes to write into the stub executable, for the one
-    ///     rule that reads a binary's contents rather than its header.
+    ///   - executableContents: bytes to write into the stub executable.
     func app(
         _ name: String,
         executable: String? = "Stub",
@@ -99,8 +96,8 @@ private func detect(
     plist: [String: Any] = ["CFBundleExecutable": "Stub"],
     libraries: @escaping AppRuntimeDetector.LibraryReader = { _ in [] },
     tauriProof: @escaping AppRuntimeDetector.TauriProof = { _ in false },
-    cstrings: @escaping AppRuntimeDetector.CStringReader = { _ in nil },
-    constants: @escaping AppRuntimeDetector.ConstantReader = { _ in nil }
+    cstrings: @escaping AppRuntimeDetector.CStringReader = AppRuntimeDetector.cstrings(at:),
+    constants: AppRuntimeDetector.ConstantReader? = nil
 ) -> AppRuntime? {
     AppRuntimeDetector.detect(
         bundleAt: bundle, isiOSAppOnMac: isiOSAppOnMac, infoPlist: plist,
@@ -266,7 +263,7 @@ private func wrappedIOSApp(_ builder: BundleBuilder, _ name: String, files: [Str
 /// A `__cstring` table holding `paths` the way Rust leaves panic locations in it:
 /// NUL-separated, among other strings.
 private func cstrings(_ paths: String...) -> AppRuntimeDetector.CStringReader {
-    { _ in Data((["called `Option::unwrap()` on a `None` value"] + paths).joined(separator: "\0").utf8) }
+    { _ in Data(((["called `Option::unwrap()` on a `None` value"] + paths).joined(separator: "\0") + "\0").utf8) }
 }
 
 @Test func cratePathsSurviveWindowBoundariesButCannotCrossTheSectionEnd() throws {
@@ -276,7 +273,7 @@ private func cstrings(_ paths: String...) -> AppRuntimeDetector.CStringReader {
     var bytes = Data(repeating: 0, count: start + ExecutableBytes.sectionChunkSize - 15)
     bytes.append(contentsOf: "/nsh-platform-macos/src/main.rs".utf8)
     bytes.append(0)
-    bytes.append(contentsOf: "/gpui-0.1/egui/src/".utf8)
+    bytes.append(contentsOf: "/gpui-0.3.0/src/app.rs\0/egui/src/context.rs\0".utf8)
     try bytes.write(to: url)
     func read(_ end: Int) -> Set<AppRuntimeDetector.BinaryMarker>? {
         AppRuntimeDetector.BinaryMarker.read(at: url, section: .init(offset: UInt64(start), size: UInt64(end - start)))
@@ -286,6 +283,118 @@ private func cstrings(_ paths: String...) -> AppRuntimeDetector.CStringReader {
     #expect(read(bytes.count + 1) == nil)
 }
 
+@Test func implementationEvidenceStaysWithinTheDeclaredConstantSection() throws {
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: file) }
+    let needle = "gpui::app::"
+    let start = 37
+    var data = Data(repeating: 0, count: start + ExecutableBytes.sectionChunkSize - 3)
+    data.append(contentsOf: needle.utf8)
+    try data.write(to: file)
+    func matches(_ count: Int) -> Bool {
+        AppRuntimeDetector.containsConstant(
+            at: file, section: .init(offset: UInt64(start), size: UInt64(count - start)), value: .gpui)
+    }
+    #expect(matches(data.count))
+    #expect(!matches(data.count - 1))
+    #expect(!matches(data.count + 1))
+}
+
+/// A thin Mach-O with compiler locations for just the specified source files.
+/// Use a nonzero VM base. The scanner must resolve addresses, not file offsets.
+private func writeLocations(
+    _ paths: [String], in bundle: URL, lines: [UInt32] = [12, 35], column: UInt32 = 7,
+    literals: [String] = [], unreferenced: [String] = [], linksWebKit: Bool = false,
+    linesByPath: [String: [UInt32]] = [:]
+) throws {
+    let base: UInt64 = 0x1_0000_0000
+    var image = Data(repeating: 0, count: 640)
+    func put<T: FixedWidthInteger>(_ value: T, at offset: Int) {
+        withUnsafeBytes(of: value.littleEndian) { image.replaceSubrange(offset..<(offset + $0.count), with: $0) }
+    }
+    func name(_ text: String, _ offset: Int) {
+        image.replaceSubrange(offset..<(offset + text.utf8.count), with: text.utf8)
+    }
+    put(UInt32(0xfeedfacf), at: 0)
+    put(UInt32(0x0100000c), at: 4) // arm64
+    put(UInt32(2), at: 12) // MH_EXECUTE
+    put(UInt32(linksWebKit ? 3 : 2), at: 16)
+    put(UInt32(232 + 152 + (linksWebKit ? 88 : 0)), at: 20)
+    func segment(_ command: Int, _ nameString: String, _ range: Range<Int>, sections: Int) {
+        put(UInt32(0x19), at: command)
+        put(UInt32(72 + 80 * sections), at: command + 4)
+        name(nameString, command + 8)
+        put(base + UInt64(range.lowerBound), at: command + 24)
+        put(UInt64(range.count), at: command + 32)
+        put(UInt64(range.lowerBound), at: command + 40)
+        put(UInt64(range.count), at: command + 48)
+        put(UInt32(sections), at: command + 64)
+    }
+    func section(_ offset: Int, _ segment: String, _ section: String, start: Int) {
+        name(section, offset)
+        name(segment, offset + 16)
+        put(base + UInt64(start), at: offset + 32)
+        put(UInt64(image.count - start), at: offset + 40)
+        put(UInt32(start), at: offset + 48)
+    }
+    if linksWebKit {
+        let command = 32 + 232 + 152
+        put(UInt32(0xc), at: command) // LC_LOAD_DYLIB
+        put(UInt32(88), at: command + 4)
+        put(UInt32(24), at: command + 8)
+        name(webKit, command + 24)
+    }
+    let files = (paths + unreferenced).map { path in
+        let offset = image.count
+        image.append(contentsOf: path.utf8)
+        image.append(0)
+        return (offset, path.utf8.count)
+    }
+    section(32 + 72, "__TEXT", "__cstring", start: 640)
+    let constants = image.count
+    image.append(contentsOf: (literals.joined(separator: "\0") + "\0").utf8)
+    section(32 + 152, "__TEXT", "__const", start: constants)
+    while image.count % 8 != 0 { image.append(0) }
+    let records = image.count
+    for (path, (offset, length)) in zip(paths, files) {
+        for line in linesByPath[path] ?? lines {
+            let i = image.count
+            image.append(Data(repeating: 0, count: 24))
+            put(base + UInt64(offset), at: i)
+            put(UInt64(length), at: i + 8)
+            put(line, at: i + 16)
+            put(column, at: i + 20)
+        }
+    }
+    segment(32, "__TEXT", 0..<records, sections: 2)
+    segment(32 + 232, "__DATA_CONST", records..<image.count, sections: 1)
+    section(32 + 232 + 72, "__DATA_CONST", "__const", start: records)
+    try image.write(to: bundle.appendingPathComponent("Contents/MacOS/Stub"))
+}
+
+@Test func documentationAndCoincidentalReferencesAreNotCompilerLocations() throws {
+    let builder = try BundleBuilder(); defer { builder.cleanUp() }
+    let bundle = try builder.app("Documentation")
+    let doc = "source=//docs.example.org/gpui-0.3.0/src/app.rs"
+    let app = "/構築/gpui/src/app.rs", scene = "/構築/gpui/src/scene.rs"
+    let constants = cstrings("gpui::app::App")
+    #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings(doc, app, scene),
+                   constants: constants) == .native)
+    for (sources, lines) in [([app, app], [12, 13]), ([app, scene], [12, 12]),
+                             ([app, scene], [0, 32]), ([app, "other/src/lib.rs"], [12, 13])] {
+        try writeLocations(sources, in: bundle, lines: lines.map(UInt32.init), literals: ["gpui::app::App"])
+        #expect(detect(bundle, libraries: reader(appKit), cstrings: AppRuntimeDetector.cstrings(at:),
+                       constants: constants) == .native)
+    }
+    try writeLocations([app, scene], in: bundle, literals: ["gpui::app::App"], linesByPath: [scene: [35]])
+    #expect(detect(bundle, libraries: reader(appKit), constants: constants) == .native)
+    try writeLocations([app, scene], in: bundle, column: 0, literals: ["gpui::app::App"])
+    #expect(detect(bundle, libraries: reader(appKit), constants: constants) == .native)
+    try writeLocations([app, scene], in: bundle, literals: ["gpui::app::App"])
+    #expect(detect(bundle, libraries: reader(appKit), cstrings: AppRuntimeDetector.cstrings(at:),
+                   constants: constants) == .gpui)
+}
+
 @Test func gpuiIsReadFromTheCratePathsInTheExecutable() throws {
     // The three shapes found in the installed apps: Zed's own workspace, a git
     // checkout of Zed's repo (Reviu, Waku), and the crates.io fork (Herdr, disktree).
@@ -293,10 +402,17 @@ private func cstrings(_ paths: String...) -> AppRuntimeDetector.CStringReader {
     let bundle = try builder.app("Editor")
     for path in [
         "crates/gpui/src/app.rs",
+        "/build/project//crates/gpui/src/window.rs",
+        "/build/project/gpui-0.3.0//src/window.rs",
+        "/build/my project/gpui-0.3.0///src//window.rs",
+        "registry/gpui-0.3.0/src/app/async_context.rs",
+        "registry/gpui-fast-0.1.9/src/scene.rs",
         "/Users/ci/.cargo/git/checkouts/zed-0123456789abcdef/f5ee27f/crates/gpui/src/window.rs",
         "/Users/ci/.cargo/registry/src/index.crates.io-0123456789abcdef/gpui-pre-0.3.6/src/app.rs",
     ] {
-        #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings("/" + path)) == .gpui, "\(path)")
+        try writeLocations([path, "crates/gpui/src/lib.rs"], in: bundle, literals: ["gpui::app::App"])
+        #expect(detect(bundle, libraries: reader(appKit), cstrings: AppRuntimeDetector.cstrings(at:),
+                       constants: cstrings("gpui::app::App")) == .gpui, "\(path)")
     }
 }
 
@@ -308,13 +424,42 @@ private func cstrings(_ paths: String...) -> AppRuntimeDetector.CStringReader {
         "/Users/ci/.cargo/registry/src/index.crates.io-0123456789abcdef/egui-0.36.2/src/context.rs",
         "/Users/ci/.cargo/git/checkouts/egui-0123456789abcdef/ba6790f/crates/egui/src/ui.rs",
     ] {
-        #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings(path)) == .egui, "\(path)")
+        try writeLocations([path, "crates/egui/src/lib.rs"], in: bundle, literals: ["egui::context::Context"])
+        #expect(detect(bundle, libraries: reader(appKit), cstrings: AppRuntimeDetector.cstrings(at:),
+                       constants: cstrings("egui::context::Context")) == .egui, "\(path)")
+    }
+}
+
+@Test func aSourcePathAndItsUIImplementationMustAgree() throws {
+    let builder = try BundleBuilder(); defer { builder.cleanUp() }
+    let bundle = try builder.app("SourceBrowser")
+    let gpui = "crates/gpui/src/app.rs", egui = "/registry/egui-0.33.3/src/context.rs"
+    let app = "gpui::app::App", context = "egui::context::Context"
+    let gpuiFiles = [gpui, "gpui/src/scene.rs"], eguiFiles = [egui, "egui/src/ui.rs"]
+    try writeLocations(gpuiFiles + eguiFiles, in: bundle, literals: [app, context])
+    for (path, other) in [(gpui, context), (egui, app)] {
+        #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings(path), constants: { _ in nil }) == .native)
+        #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings(path, app, context),
+                       constants: cstrings(other)) == .native)
+    }
+    #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings(gpui, egui),
+                   constants: cstrings(context)) == .egui)
+    #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings(gpui, egui),
+                   constants: cstrings(app, context)) == nil)
+    for (files, other, literal, expected) in [(gpuiFiles, eguiFiles, app, AppRuntime.gpui),
+                                               (eguiFiles, gpuiFiles, context, AppRuntime.egui)] {
+        try writeLocations(files, in: bundle, literals: [app, context], unreferenced: other)
+        #expect(detect(bundle, libraries: reader(appKit)) == expected)
+        try writeLocations(files + other, in: bundle, literals: [literal])
+        #expect(detect(bundle, libraries: reader(appKit), constants: cstrings(app, context)) == expected)
     }
 }
 
 @Test func lookalikeCratePathsStayNative() throws {
     let builder = try BundleBuilder(); defer { builder.cleanUp() }
     let bundle = try builder.app("Plain")
+    try writeLocations(["gpui/src/app.rs", "gpui/src/lib.rs", "egui/src/ui.rs", "egui/src/lib.rs"],
+                       in: bundle, literals: ["gpui::app::App", "egui::context::Context"])
     for path in [
         "/src/herdr-gpui/src/main.rs",      // an app's own crate merely ending in "gpui"
         "/usr/share/gpuinfo/devices",       // "/gpui" followed by neither "/src/" nor "-"
@@ -326,14 +471,88 @@ private func cstrings(_ paths: String...) -> AppRuntimeDetector.CStringReader {
     #expect(detect(bundle, libraries: reader(appKit), cstrings: { _ in nil }) == .native)
 }
 
+@Test func unrelatedRustPathsCannotDisplaceTauriOrEgui() throws {
+    let builder = try BundleBuilder(); defer { builder.cleanUp() }
+    let bundle = try builder.app("Shell")
+    let egui = ["/registry/egui-0.33.3/src/context.rs", "egui/src/ui.rs"]
+    let implementations = ["egui::context::Context", "gpui::app::App"]
+    for path in [
+        "source=//docs.example.org/gpui-0.3.0/src/app.rs",
+        "Documentation: //docs.example.org/gpui-0.3.0/src/app.rs",
+        "See //docs.example.org/gpui/src/app.rs",
+        "//docs.example.org/gpui-0.3.0/src/app.rs", "//docs.example.org/egui/src/context.rs",
+        "/images/gpui-logo.png", "https://example.org/egui-guide",
+        "https://example.org/gpui-0.3.0/src/app.rs", "/build/gpui-demo/src/main.rs",
+        "/repo/egui-wgpu-0.33.3/src/lib.rs", "/gpui-0.3.0/src/", "/gpui/src/icon.png",
+        "/gpui-pre-demo/src/main.rs", "/gpui-0.3.0/other/src/main.rs",
+    ] {
+        // The documentation and the legitimate crate share one image.
+        // Give even the misleading path real records, not just a string.
+        try writeLocations(tauriFiles + [path], in: bundle, literals: implementations, linksWebKit: true)
+        #expect(detect(bundle, plist: cargoBundlePlist(), libraries: reader(appKit, webKit),
+                       tauriProof: { _ in true }) == .tauri, "\(path)")
+        try writeLocations(egui + [path], in: bundle, literals: implementations)
+        #expect(detect(bundle, libraries: reader(appKit)) == .egui, "\(path)")
+        #expect(!AppRuntimeDetector.containsCratePath(Data((path + "\0").utf8), "gpui"))
+        #expect(!AppRuntimeDetector.containsCratePath(Data((path + "\0").utf8), "egui"))
+    }
+}
+
+@Test func aLocationHasOneOwnerAndOneSourceIdentity() throws {
+    let builder = try BundleBuilder(); defer { builder.cleanUp() }
+    let bundle = try builder.app("Vendored")
+    for owner in ["tauri/src/vendor/tauri-runtime-wry", "tauri-2.13.1/src/vendor/other"] {
+        let paths = ["app.rs", "lib.rs"].map { "/build/\(owner)/src/" + $0 }
+        try writeLocations(paths, in: bundle, linksWebKit: true)
+        #expect(detect(bundle, plist: cargoBundlePlist(), libraries: reader(appKit, webKit),
+                       tauriProof: { _ in true }) == .native)
+        #expect(detect(bundle, libraries: reader(appKit, webKit)) == .native)
+    }
+    let backend = "/build/tauri/src/vendor/tauri-runtime-wry/src/lib.rs"
+    try writeLocations(tauriFiles + [backend], in: bundle, linksWebKit: true)
+    #expect(detect(bundle, libraries: reader(appKit, webKit)) == .tauri)
+    for alias in ["gpui//src//app.rs", "gpui/src/./app.rs", "/build/gpui/src/app.rs"] {
+        try writeLocations(["gpui/src/app.rs", alias], in: bundle, literals: ["gpui::app::App"])
+        #expect(detect(bundle, libraries: reader(appKit)) == .native)
+    }
+    for prefix in ["href=\"", "(", "label='", "["] {
+        let path = Data((prefix + "//docs.example.org/wry-0.55.1/src/wkwebview/mod.rs\0").utf8)
+        #expect(!AppRuntimeDetector.containsCratePath(path, "wry", source: "wkwebview/"))
+    }
+}
+
+@Test func aPartialPrefilterCannotHideAConflictOrABrokenBackend() throws {
+    let builder = try BundleBuilder(); defer { builder.cleanUp() }
+    let bundle = try builder.app("Replacement")
+    let gpui = ["gpui/src/app.rs", "gpui/src/window.rs"]
+    try writeLocations(gpui + ["egui/src/lib.rs", "egui/src/ui.rs"], in: bundle,
+                       literals: ["gpui::app::App", "egui::context::Context"])
+    #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings(gpui[0])) == .native)
+    #expect(detect(bundle, libraries: reader(appKit)) == nil)
+    let runtime = "tauri-runtime-wry/src/lib.rs"
+    try writeLocations(tauriFiles, in: bundle, unreferenced: [runtime], linksWebKit: true)
+    #expect(detect(bundle, plist: cargoBundlePlist(), libraries: reader(appKit, webKit),
+                   tauriProof: { _ in true }, cstrings: cstrings(tauriFiles[0])) == .native)
+    try writeLocations(["tauri/src/app.rs", "tauri/src/lib.rs"], in: bundle,
+                       unreferenced: tauriFiles, linksWebKit: true)
+    #expect(detect(bundle, plist: cargoBundlePlist(), libraries: reader(appKit, webKit),
+                   tauriProof: { _ in true }) == .native)
+}
+
 @Test func aRuntimeTheBundleShipsOutranksCratePaths() throws {
     // An Electron app whose helper binary happened to carry egui is still Electron.
     let builder = try BundleBuilder(); defer { builder.cleanUp() }
     let bundle = try builder.app("Shell", frameworks: ["Electron Framework.framework"])
-    #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings("/egui-0.36.2/src/lib.rs")) == .electron)
+    try writeLocations(["/egui-0.36.2/src/lib.rs", "egui/src/ui.rs"], in: bundle,
+                       literals: ["egui::context::Context"])
+    #expect(detect(bundle, libraries: reader(appKit)) == .electron)
 }
 
 // MARK: - NSH, from its payload directory and the runner's crate paths
+
+private let nshCoreFiles = ["crates/nsh-core/src/fenwick.rs", "crates/nsh-core/src/core/mod.rs"]
+private let nshPlatformFiles = ["crates/nsh-platform-macos/src/app.rs", "crates/nsh-platform-macos/src/surface.rs"]
+private let nshEntry = "run_app must be called on the main thread"
 
 /// The C strings of nsh 0.1.1's two prebuilt runners and of one built from
 /// source, as `nsh package` left them in real bundles.
@@ -353,8 +572,12 @@ private func nshSourceRunner() -> AppRuntimeDetector.CStringReader {
 @Test func aPackagedNSHAppIsNSHWhicheverRunnerItShips() throws {
     let builder = try BundleBuilder(); defer { builder.cleanUp() }
     let bundle = try builder.app("Counter", files: ["Resources/nsh/app.json", "Resources/nsh/bundle.nshc"])
-    for runner in [nshAppKitRunner(), nshGPUIRunner(), nshSourceRunner()] {
+    let gpui = ["gpui-fast-0.1.9/src/scene.rs", "gpui-fast-0.1.9/src/app.rs"]
+    for (runner, files) in [(nshAppKitRunner(), nshPlatformFiles), (nshGPUIRunner(), gpui),
+                            (nshSourceRunner(), [])] {
+        try writeLocations(nshCoreFiles + files, in: bundle, literals: ["gpui::app::App"])
         #expect(detect(bundle, libraries: reader(appKit), cstrings: runner) == .nsh)
+        #expect(detect(bundle, libraries: reader(appKit)) == .nsh)
     }
 }
 
@@ -362,7 +585,10 @@ private func nshSourceRunner() -> AppRuntimeDetector.CStringReader {
     // The NSH packager writes app.json even when it omits compiled TSX.
     let builder = try BundleBuilder(); defer { builder.cleanUp() }
     let bundle = try builder.app("Counter", files: ["Resources/nsh/app.json"])
+    try writeLocations(nshCoreFiles, in: bundle)
     #expect(detect(bundle, libraries: reader(appKit), cstrings: nshAppKitRunner()) == .nsh)
+    try writeLocations(nshPlatformFiles, in: bundle, unreferenced: nshCoreFiles)
+    #expect(detect(bundle, libraries: reader(appKit)) == .native)
 }
 
 // sysmon 0.1.6 and OmaSend 0.2.2 call the standalone Rust run_app API
@@ -377,8 +603,9 @@ private func nshSourceRunner() -> AppRuntimeDetector.CStringReader {
          "/Users/runner/.cargo/registry/src/index/nsh-platform-macos-0.4.0/src/app.rs")
     ]
     for (core, platform) in paths {
+        try writeLocations([core, nshCoreFiles[0], platform, nshPlatformFiles[1]], in: bundle, literals: [nshEntry])
         #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings(
-            core, platform), constants: cstrings("run_app must be called on the main thread")) == .nsh)
+            core, platform), constants: cstrings(nshEntry)) == .nsh)
     }
 }
 
@@ -387,15 +614,24 @@ private func nshSourceRunner() -> AppRuntimeDetector.CStringReader {
     let bundle = try builder.app("Host")
     let core = "crates/nsh-core/src/core/mod.rs"
     let platform = "crates/nsh-platform-macos/src/app.rs"
-    let entry = "run_app must be called on the main thread"
+    let entry = nshEntry
+    try writeLocations(nshCoreFiles + nshPlatformFiles, in: bundle, literals: [entry])
     for evidence in [[core, platform], [core, entry], [platform, entry], [entry]] {
         #expect(detect(bundle, libraries: reader(appKit), cstrings: { _ in
             Data((evidence.filter { $0 != entry }.joined(separator: "\0") + "\0").utf8)
         }, constants: { _ in evidence.contains(entry) ? Data(entry.utf8) : nil }) == .native)
     }
+    for (present, absent) in [(nshCoreFiles, nshPlatformFiles), (nshPlatformFiles, nshCoreFiles)] {
+        try writeLocations(present, in: bundle, literals: [entry], unreferenced: absent)
+        #expect(detect(bundle, libraries: reader(appKit)) == .native)
+    }
+    try writeLocations(nshCoreFiles + nshPlatformFiles, in: bundle, unreferenced: [entry])
+    #expect(detect(bundle, libraries: reader(appKit), constants: cstrings(entry)) == .native)
     // Merely embedding AppView does not link run_app's panic message.
+    try writeLocations(nshCoreFiles + nshPlatformFiles + ["crates/gpui/src/scene.rs", "crates/gpui/src/app.rs"],
+                       in: bundle, literals: ["gpui::app::App"])
     #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings(
-        core, platform, "crates/gpui/src/scene.rs")) == .gpui)
+        core, platform, "crates/gpui/src/scene.rs"), constants: cstrings("gpui::app::App")) == .gpui)
 }
 
 @Test func nshNeedsBothItsPayloadAndItsCrate() throws {
@@ -403,10 +639,15 @@ private func nshSourceRunner() -> AppRuntimeDetector.CStringReader {
     // A GPUI app embedding NSH's `AppView` links the crate and ships no payload:
     // it is a GPUI app.
     let embedding = try builder.app("Host")
-    #expect(detect(embedding, libraries: reader(appKit), cstrings: nshGPUIRunner()) == .gpui)
+    try writeLocations(nshCoreFiles + ["gpui-fast-0.1.9/src/scene.rs", "gpui-fast-0.1.9/src/app.rs"],
+                       in: embedding, literals: ["gpui::app::App"])
+    #expect(detect(embedding, libraries: reader(appKit), cstrings: nshGPUIRunner(),
+                   constants: cstrings("gpui::app::App")) == .gpui)
+    try writeLocations(nshCoreFiles + nshPlatformFiles, in: embedding)
     #expect(detect(embedding, libraries: reader(appKit), cstrings: nshAppKitRunner()) == .native)
-    // A directory of that name with no NSH in the binary says nothing.
+    // The manifest alone cannot override a negative candidate scan.
     let lookalike = try builder.app("Other", files: ["Resources/nsh/app.json"])
+    try writeLocations(nshCoreFiles, in: lookalike)
     #expect(detect(lookalike, libraries: reader(appKit), cstrings: cstrings("/Users/dev/other/src/main.rs")) == .native)
     #expect(detect(lookalike, libraries: reader(appKit), cstrings: { _ in nil }) == .native)
 }
@@ -436,11 +677,115 @@ private func nshSourceRunner() -> AppRuntimeDetector.CStringReader {
 
 // MARK: - Load-command rules
 
+private let tauriFiles = ["/registry/tauri-2.13.1/src/webview/plugin.rs", "/registry/tauri-2.13.1/src/lib.rs"]
+
+@Test func tauriVersionBelongsToTheVerifiedCoreLocations() throws {
+    let builder = try BundleBuilder(); defer { builder.cleanUp() }
+    let bundle = try builder.app("VersionOwner")
+    let workspace = tauriFiles.map { $0.replacingOccurrences(of: "tauri-2.13.1", with: "tauri") }
+    let older = tauriFiles.map { $0.replacingOccurrences(of: "2.13.1", with: "1.6.7") }
+    let backend = "/registry/tauri-runtime-wry-2.14.0/src/lib.rs"
+    let doc = "https://docs.example.org/tauri-9.9.9/src/lib.rs"
+    for (files, version): ([String], String?) in [
+        (workspace, nil), (tauriFiles, "2.13.1"), (older + tauriFiles, nil),
+        ([older[0]] + tauriFiles, "2.13.1"), (tauriFiles + workspace, nil),
+    ] {
+        try writeLocations([doc] + files + [backend], in: bundle, linksWebKit: true)
+        #expect(detect(bundle, libraries: reader(appKit, webKit)) == .tauri)
+        #expect(RuntimeVersion.read(.tauri, bundleAt: bundle, scanningBinaries: true) == version)
+        #expect(RuntimeVersion.read(.tauri, bundleAt: bundle, scanningBinaries: false) == version)
+    }
+    // A single source from each of two versions proves neither one.
+    try writeLocations([older[0], tauriFiles[1], backend], in: bundle, linksWebKit: true)
+    #expect(detect(bundle, libraries: reader(appKit, webKit)) == .native)
+    #expect(RuntimeVersion.read(.tauri, bundleAt: bundle, scanningBinaries: true) == nil)
+}
+
+@Test func tauriBadgeDoesNotSettleLateVersionOrHigherPriorityEvidence() throws {
+    let builder = try BundleBuilder(); defer { builder.cleanUp() }
+    let bundle = try builder.app("MixedRecords")
+    let backend = "/registry/tauri-runtime-wry-2.14.0/src/lib.rs"
+    let old = tauriFiles.map { $0.replacingOccurrences(of: "2.13.1", with: "1.6.7") }
+    let filler = "/registry/other-0.1.0/src/lib.rs"
+    let paths = tauriFiles + [backend, filler]
+    // Both the backend and a complete core pair precede the next records
+    // window. The badge is already proven, the version is not.
+    let padding: [String: [UInt32]] = [filler: Array(repeating: 12, count: 3_000)]
+    for (late, expected): ([String], String?) in [(old, nil), ([old[0]], "2.13.1")] {
+        try writeLocations(paths + late, in: bundle, linksWebKit: true, linesByPath: padding)
+        #expect(detect(bundle, libraries: reader(appKit, webKit)) == .tauri)
+        #expect(RuntimeVersion.read(.tauri, bundleAt: bundle, scanningBinaries: false) == nil)
+        #expect(RuntimeVersion.read(.tauri, bundleAt: bundle, scanningBinaries: true) == expected)
+        #expect(detect(bundle, libraries: reader(appKit, webKit)) == .tauri)
+        #expect(RuntimeVersion.read(.tauri, bundleAt: bundle, scanningBinaries: false) == expected)
+    }
+    try writeLocations(paths + nshCoreFiles + nshPlatformFiles, in: bundle,
+                       literals: [nshEntry], linksWebKit: true, linesByPath: padding)
+    #expect(detect(bundle, libraries: reader(appKit, webKit)) == .nsh)
+}
+
+@Test func aRestoredExecutableDoesNotReviveAnInvalidReading() throws {
+    let builder = try BundleBuilder(); defer { builder.cleanUp() }
+    let registry = try builder.app("Registry"), other = try builder.app("Other")
+    let bundle = try builder.app("Link")
+    let bin = "Contents/MacOS/Stub"
+    let link = bundle.appendingPathComponent(bin)
+    try writeLocations(tauriFiles, in: registry, linksWebKit: true)
+    func point(to app: URL) throws {
+        try FileManager.default.removeItem(at: link)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: app.appendingPathComponent(bin))
+    }
+    try point(to: registry)
+    let images = AppRuntimeDetector.Images()
+    let original = try #require(images.image(at: link))
+    try point(to: other)
+    #expect(RuntimeVersion.read(.tauri, bundleAt: bundle, scanningBinaries: true, pinned: original) == nil)
+    try point(to: registry)
+    #expect(!original.isCurrent)
+    let selection = AppRuntimeDetector.Reading(runtime: .gpui, frameworks: [.appKit], binary: link)
+    let result = images.validated(selection)
+    #expect(result.runtime == nil && result.binary == nil && result.frameworks.isEmpty)
+    #expect(RuntimeVersion.read(.tauri, bundleAt: bundle, scanningBinaries: true) == "2.13.1")
+}
+
+@Test func customTauriBundlesNeedBothCratesAndWebKit() throws {
+    let builder = try BundleBuilder(); defer { builder.cleanUp() }
+    let bundle = try builder.app("Custom")
+    let tauri = tauriFiles[0]
+    let runtime = "/registry/tauri-runtime-wry-2.14.0/src/lib.rs"
+    let wry = "/registry/wry-0.55.1/src/wkwebview/mod.rs"
+    try writeLocations(tauriFiles + [runtime], in: bundle, linksWebKit: true)
+    #expect(detect(bundle, libraries: reader(appKit, webKit), cstrings: cstrings(tauri, runtime)) == .tauri)
+    #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings(tauri, runtime)) == .native)
+    for lone in [tauri, runtime, wry] {
+        #expect(detect(bundle, libraries: reader(appKit, webKit), cstrings: cstrings(lone, wry)) == .native)
+    }
+    try writeLocations(tauriFiles + [runtime], in: bundle, linksWebKit: true, linesByPath: [runtime: [12, 12]])
+    #expect(detect(bundle, libraries: reader(appKit, webKit)) == .native)
+    try writeLocations(tauriFiles + [runtime], in: bundle)
+    #expect(detect(bundle, libraries: reader(appKit, webKit)) == .native)
+    try writeLocations([tauri, runtime, wry], in: bundle, unreferenced: [tauriFiles[1]], linksWebKit: true)
+    #expect(detect(bundle, libraries: reader(appKit, webKit)) == .native)
+    try writeLocations(tauriFiles + [wry], in: bundle, unreferenced: [runtime], linksWebKit: true)
+    #expect(detect(bundle, libraries: reader(appKit, webKit)) == .native)
+    // A runtime candidate without records must not slip through the legacy branch.
+    #expect(detect(bundle, plist: cargoBundlePlist(), libraries: reader(appKit, webKit),
+                   tauriProof: { _ in true }) == .native)
+}
+
 @Test func detectsTauriFromCargoBundleMarkersPlusWebKitPlusTheCrate() throws {
     let builder = try BundleBuilder(); defer { builder.cleanUp() }
     let bundle = try builder.app("Shell")
+    try writeLocations(tauriFiles, in: bundle, linksWebKit: true)
     #expect(detect(bundle, plist: cargoBundlePlist(), libraries: reader(appKit, webKit),
                    tauriProof: { _ in true }) == .tauri)
+    try writeLocations(tauriFiles, in: bundle)
+    #expect(detect(bundle, plist: cargoBundlePlist(), libraries: reader(appKit, webKit),
+                   tauriProof: { _ in true }) == .native)
+    try writeLocations(["other/src/lib.rs", "other/src/ui.rs"], in: bundle,
+                       unreferenced: tauriFiles, linksWebKit: true)
+    #expect(detect(bundle, plist: cargoBundlePlist(), libraries: reader(appKit, webKit),
+                   tauriProof: { _ in true }) == .native)
 }
 
 @Test func cargoBundledAppsWithoutAWebViewAreNativeNotTauri() throws {
@@ -448,6 +793,7 @@ private func nshSourceRunner() -> AppRuntimeDetector.CStringReader {
     // windows. Without this split they would both be mislabeled Tauri.
     let builder = try BundleBuilder(); defer { builder.cleanUp() }
     let bundle = try builder.app("Terminal")
+    try writeLocations(tauriFiles, in: bundle, linksWebKit: true)
     #expect(detect(bundle, plist: cargoBundlePlist(), libraries: reader(appKit),
                    tauriProof: { _ in true }) == .native)
 }
@@ -457,16 +803,16 @@ private func nshSourceRunner() -> AppRuntimeDetector.CStringReader {
     // fingerprint has to be there too.
     let builder = try BundleBuilder(); defer { builder.cleanUp() }
     let bundle = try builder.app("Native")
+    try writeLocations(tauriFiles, in: bundle, linksWebKit: true)
     #expect(detect(bundle, libraries: reader(appKit, swiftUI, webKit),
                    tauriProof: { _ in true }) == .native)
 }
 
 @Test func aCargoBundledWebViewAppWithoutTheTauriCrateIsNative() throws {
-    // Longbridge, and the reason the WebKit rule alone was not enough (#206). It
-    // draws with GPUI like Zed and embeds a renamed wry fork for web content, so
-    // every cheap marker says Tauri and the binary says otherwise.
+    // A negative result from the legacy proof still vetoes a core-only candidate.
     let builder = try BundleBuilder(); defer { builder.cleanUp() }
     let bundle = try builder.app("Broker")
+    try writeLocations(tauriFiles, in: bundle, linksWebKit: true)
     #expect(detect(bundle, plist: cargoBundlePlist(), libraries: reader(appKit, webKit),
                    tauriProof: { _ in false }) == .native)
 }
@@ -492,7 +838,12 @@ private func nshSourceRunner() -> AppRuntimeDetector.CStringReader {
                libraries: reader(appKit), tauriProof: proof)
     #expect(counter.asked == 0)
 
-    _ = detect(try builder.app("Shell"), plist: cargoBundlePlist(),
+    let shell = try builder.app("Shell")
+    try writeLocations(tauriFiles, in: shell, linksWebKit: true)
+    _ = detect(shell, libraries: reader(appKit, webKit), tauriProof: proof)
+    _ = detect(shell, plist: cargoBundlePlist(), libraries: reader(appKit), tauriProof: proof)
+    #expect(counter.asked == 0)
+    _ = detect(shell, plist: cargoBundlePlist(),
                libraries: reader(appKit, webKit), tauriProof: proof)
     #expect(counter.asked == 1)
 }
@@ -506,33 +857,22 @@ private func nshSourceRunner() -> AppRuntimeDetector.CStringReader {
     let bundle = try builder.app(
         "Shell",
         executableContents: "junk/Users/x/.cargo/registry/src/index/tauri-2.11.1/src/lib.rsmore")
+    #expect(RuntimeVersion.carriesTauriCrate(bundleAt: bundle))
+    #expect(AppRuntimeDetector.detect(
+        bundleAt: bundle, isiOSAppOnMac: false, infoPlist: cargoBundlePlist(),
+        linkedLibraries: reader(appKit, webKit)) == .native)
+    try writeLocations(tauriFiles, in: bundle, linksWebKit: true)
     #expect(AppRuntimeDetector.detect(
         bundleAt: bundle, isiOSAppOnMac: false, infoPlist: cargoBundlePlist(),
         linkedLibraries: reader(appKit, webKit)) == .tauri)
 }
 
-@Test(.enabled(if: geteuid() != 0, "chmod 000 does not stop root, and these turn on a read failing"))
-func theProofIsPaidForOncePerBinaryNotOncePerScan() throws {
-    // What makes the walk affordable on a scheduled, library-wide scan is that the
-    // second scan does not repeat it. Nothing about the *verdicts* would change if
-    // the memoization were lost — every scan would simply start reading hundreds of
-    // megabytes again — so this is the only thing that would notice.
-    //
-    // Making the binary unreadable between the two calls is how the test tells a
-    // remembered answer from a fresh one: `stat` still succeeds, so the key is
-    // unchanged, while a re-read would fail and the app would come back native.
+@Test func theProofIsPaidForOncePerBinaryNotOncePerScan() throws {
     let builder = try BundleBuilder(); defer { builder.cleanUp() }
     let bundle = try builder.app(
         "Shell", executableContents: "registry/src/index/tauri-2.11.1/src/lib.rs")
-    let verdict = { AppRuntimeDetector.detect(
-        bundleAt: bundle, isiOSAppOnMac: false, infoPlist: cargoBundlePlist(),
-        linkedLibraries: reader(appKit, webKit)) }
-    #expect(verdict() == .tauri)
-
-    let executable = bundle.appendingPathComponent("Contents/MacOS/Stub")
-    try FileManager.default.setAttributes([.posixPermissions: 0o000],
-                                          ofItemAtPath: executable.path)
-    #expect(verdict() == .tauri, "the walk is not repeated for a binary that has not changed")
+    #expect(RuntimeVersion.carriesTauriCrate(bundleAt: bundle))
+    #expect(RuntimeVersion.read(.tauri, bundleAt: bundle, scanningBinaries: false) == "2.11.1")
 }
 
 @Test func theRealProofRejectsAWryOnlyBinary() throws {
@@ -544,6 +884,7 @@ func theProofIsPaidForOncePerBinaryNotOncePerScan() throws {
         "Broker",
         executableContents: "registry/src/index/lb-wry-0.53.3/src/lib.rs "
             + "and tauri-runtime-wry-2.11.4/src/lib.rs")
+    #expect(!RuntimeVersion.carriesTauriCrate(bundleAt: bundle))
     #expect(AppRuntimeDetector.detect(
         bundleAt: bundle, isiOSAppOnMac: false, infoPlist: cargoBundlePlist(),
         linkedLibraries: reader(appKit, webKit)) == .native)

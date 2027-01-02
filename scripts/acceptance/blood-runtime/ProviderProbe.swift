@@ -7,6 +7,170 @@ public enum BloodAcceptance {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
+    /// Keep the fixture inputs intact. Only the copy's executable path changes.
+    private static func replaceLink(_ link: URL, with target: URL) throws {
+        let staged = link.appendingPathExtension("pending")
+        try FileManager.default.createSymbolicLink(at: staged, withDestinationURL: target)
+        precondition(rename(staged.path, link.path) == 0)
+    }
+
+    public static func checkEmbeddedFeed(in bundle: URL, config: MyGoUpdateConfig) {
+        let image = RuntimeImage(bundle.appendingPathComponent("Contents/MacOS/blood"))!
+        precondition(image.myGoUpdate == config)
+        precondition(image.goBuildInfo?.module(AppRuntimeDetector.myGoModule)?.builtVersion == "0.11.1")
+        precondition(image.goBuildInfo?.module("github.com/wailsapp/wails/v2")?.builtVersion == "2.17.8")
+    }
+
+    public static func checkTauriGroups(bundle: URL, expected: AppRuntime, version: String?) {
+        let bin = bundle.appendingPathComponent("Contents/MacOS/blood")
+        let images = AppRuntimeDetector.Images()
+        let image = images.image(at: bin)!
+        let key = image.identity.cacheKey
+        let file = TauriProofStore.shared.resolvedFileURL
+        func persisted() -> String?? {
+            TauriProofStore(fileURL: file).lookup(forBundleAt: bundle.path, identity: key)
+        }
+        // The initial scanner may settle a badge before reaching a second
+        // complete group. No detail answer should be on disk yet.
+        precondition(persisted() == nil)
+        precondition(RuntimeVersion.read(.tauri, bundleAt: bundle, scanningBinaries: false) == nil)
+        precondition(MachOImports.links(images.linkedLibraries(at: bin)!, framework: "WebKit"))
+        let crates = RustSourceLocations.confirmed(
+            in: image, candidates: images.markers(at: bin)!, constants: nil, legacyTauri: { _ in false })
+        precondition(crates.contains(.tauriWry) && crates.contains(.tauri) == (expected == .tauri))
+        precondition(persisted() == nil)
+        for scan in [true, true, false] {
+            precondition(RuntimeVersion.read(.tauri, bundleAt: bundle, scanningBinaries: scan) == version)
+            precondition(persisted() == .some(version))
+        }
+        precondition(image.isCurrent)
+    }
+
+    public static func goReplacement(home: URL, first: URL, second: URL, owner: URL) throws {
+        let bundle = home.appendingPathComponent(UUID().uuidString + ".app")
+        let bin = "Contents/MacOS/blood"
+        try FileManager.default.copyItem(at: first, to: bundle)
+        let path = bundle.appendingPathComponent(bin)
+        let scanner = AppScanner(locations: [home])
+        let info = ["CFBundleExecutable": "blood"]
+        let next = second.appendingPathComponent(bin)
+        func checkConflict() {
+            let rows = scanner.scan(bundlesAt: [bundle])
+            precondition(rows.count == 1 && rows[0].runtime == .native && rows[0].myGoUpdate == nil)
+            precondition(MyGoUpdateConfig.read(bundleAt: bundle) == nil)
+        }
+        checkConflict()
+        var replaced = false
+        // MyGo + Wails and MyGo + NSGo each have conflicting entries.
+        // Combining the old modules with the new names would leave MyGo.
+        let during = AppRuntimeDetector.read(bundleAt: bundle, isiOSAppOnMac: false, infoPlist: info,
+            goBuildInfo: { url in
+                let modules = GoBuildInfo.read(at: url)
+                precondition(modules != nil && !replaced)
+                try! replaceLink(path, with: next)
+                replaced = true
+                return modules
+            })
+        precondition(replaced && during.runtime == nil && during.binary == nil)
+        checkConflict()
+
+        let original = first.appendingPathComponent(bin)
+        try replaceLink(path, with: original)
+        let image = RuntimeImage(path)!
+        let modules = image.goBuildInfo!
+        try replaceLink(path, with: next)
+        let mixed = AppRuntimeDetector.goRuntime(modules, image: image)
+        try replaceLink(path, with: original)
+        precondition(image.isCurrent && mixed == nil)
+        // An earlier MyGo decision must not read the replacement's config.
+        try replaceLink(path, with: owner.appendingPathComponent(bin))
+        let images = AppRuntimeDetector.Images()
+        let selected = AppRuntimeDetector.read(bundleAt: bundle, isiOSAppOnMac: false, infoPlist: info,
+            images: images, linkedLibraries: images.linkedLibraries,
+            goBuildInfo: images.goBuildInfo, markers: images.markers)
+        let chosen = images.image(at: selected.binary!)!
+        precondition(selected.runtime == .mygo && chosen.myGoUpdate != nil)
+        try replaceLink(path, with: next)
+        precondition(chosen.myGoUpdate == nil && images.validated(selected).runtime == nil)
+        checkConflict()
+    }
+
+    public static func tauriReplacement(home: URL, registry: URL, workspace: URL) throws {
+        let bundle = home.appendingPathComponent(UUID().uuidString + ".app")
+        try FileManager.default.copyItem(at: registry, to: bundle)
+        let bin = "Contents/MacOS/blood"
+        let path = bundle.appendingPathComponent(bin)
+        let first = registry.appendingPathComponent(bin)
+        try replaceLink(path, with: first)
+        let a = RuntimeImage(path)!
+        try replaceLink(path, with: workspace.appendingPathComponent(bin))
+        let b = RuntimeImage(path)!
+        precondition(!a.isCurrent && b.isCurrent)
+        try replaceLink(path, with: first)
+        precondition(!a.isCurrent && !b.isCurrent)
+        // Neither invalidated descriptor can answer a new question, even
+        // though A is now back. Only a fresh read may cache a verdict.
+        precondition(RuntimeVersion.read(.tauri, bundleAt: bundle, scanningBinaries: true, pinned: a) == nil)
+        precondition(RuntimeVersion.read(.tauri, bundleAt: bundle, scanningBinaries: true, pinned: b) == nil)
+        let fresh = RuntimeImage(path)!
+        let next = RuntimeVersion.read(.tauri, bundleAt: bundle, scanningBinaries: true, pinned: fresh)
+        let advanced = try fresh.file.offset()
+        precondition(next == "2.13.1" && advanced > 0)
+        precondition(RuntimeVersion.read(.tauri, bundleAt: bundle, scanningBinaries: false) == next)
+        let row = AppScanner(locations: [home]).scan(bundlesAt: [bundle]).first
+        precondition(row?.runtime == .tauri)
+    }
+
+    public static func tauriRestoredPath(home: URL, mixed: URL, replacement: URL) throws {
+        let bundle = home.appendingPathComponent(UUID().uuidString + ".app")
+        try FileManager.default.copyItem(at: mixed, to: bundle)
+        let bin = "Contents/MacOS/blood"
+        let path = bundle.appendingPathComponent(bin)
+        let first = mixed.appendingPathComponent(bin)
+        try replaceLink(path, with: first)
+        let info: [String: Any] = ["CFBundleExecutable": "blood", "LSRequiresCarbon": true,
+                                   "CSResourcesFileMapped": true]
+        func stable(_ proof: AppRuntimeDetector.TauriProof? = nil) -> AppRuntime? {
+            AppRuntimeDetector.read(bundleAt: bundle, isiOSAppOnMac: false, infoPlist: info,
+                                    carriesTauriCrate: proof).runtime
+        }
+        // A real veto would leave GPUI. An identity failure must discard
+        // the entire reading, even if the path recovers before publication.
+        precondition(stable() == .tauri && stable { _ in false } == .gpui)
+        let images = AppRuntimeDetector.Images()
+        let pinned = images.image(at: path)!
+        var attempted = false
+        let reading = AppRuntimeDetector.read(bundleAt: bundle, isiOSAppOnMac: false, infoPlist: info,
+            images: images, linkedLibraries: images.linkedLibraries, carriesTauriCrate: { url in
+                attempted = true
+                try! replaceLink(path, with: replacement.appendingPathComponent(bin))
+                let version = RuntimeVersion.read(.tauri, bundleAt: url, scanningBinaries: true, pinned: pinned)
+                try! replaceLink(path, with: first)
+                return version != nil
+            }, goBuildInfo: images.goBuildInfo, markers: images.markers)
+        let result = images.validated(reading)
+        precondition(attempted && result.runtime == nil && result.binary == nil && result.frameworks.isEmpty)
+        precondition(stable() == .tauri)
+    }
+
+    public static func tauriCacheUpgrade(home: URL) throws {
+        let file = home.appendingPathComponent("old-tauri-proofs.json")
+        let entries: [String: Any] = [
+            "mixed": ["identity": "a", "version": "9.9.9"],
+            "switched": ["identity": "b"],
+        ]
+        let old: [String: Any] = ["generation": 2, "entries": entries]
+        try JSONSerialization.data(withJSONObject: old).write(to: file)
+        let store = TauriProofStore(fileURL: file)
+        precondition(store.lookup(forBundleAt: "mixed", identity: "a") == nil)
+        precondition(store.lookup(forBundleAt: "switched", identity: "b") == nil)
+        store.record("2.13.1", forBundleAt: "switched", identity: "b")
+        store.record(nil, forBundleAt: "mixed", identity: "a")
+        let reopened = TauriProofStore(fileURL: file)
+        precondition(reopened.lookup(forBundleAt: "switched", identity: "b") == .some("2.13.1"))
+        precondition(reopened.lookup(forBundleAt: "mixed", identity: "a") == .some(nil))
+    }
+
     public static func run(home: URL, fixtures: URL) async throws -> CLIToolStatus {
         let fm = FileManager.default
         let root = home.appendingPathComponent(".blood")

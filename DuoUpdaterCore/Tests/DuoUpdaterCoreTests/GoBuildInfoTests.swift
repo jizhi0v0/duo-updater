@@ -223,24 +223,26 @@ private func section(
     return Data(bytes)
 }
 
-/// A thin 64-bit Mach-O whose single `__DATA` segment holds `__data` and, when
-/// given, `__go_buildinfo` — the section's bytes laid down after the load
-/// commands, where its `offset` points.
-private func image(buildInfo: Data?, cpu: UInt32 = 0x0100_000c) -> Data {
-    let sections = buildInfo == nil ? 1 : 2
+/// A thin 64-bit Mach-O with an optional __TEXT segment for the MyGo feed.
+private func image(
+    buildInfo: Data?, cpu: UInt32 = 0x0100_000c, pcln: Data? = nil, rodata: Data? = nil
+) -> Data {
+    let sections = (buildInfo == nil ? 1 : 2) + (pcln == nil ? 0 : 1)
     let commandSize = 72 + 80 * sections
     let headerSize = 32
-    let dataOffset = UInt32(headerSize + commandSize)
+    let textCommandSize = rodata == nil ? 0 : 72 + 80
+    let dataOffset = UInt32(headerSize + commandSize + textCommandSize)
+    let dataSize = (buildInfo?.count ?? 0) + (pcln?.count ?? 0)
 
     var file = Data()
-    file.le32(0xfeed_facf, cpu, 0, 2, 1, UInt32(commandSize), 0, 0)
+    file.le32(0xfeed_facf, cpu, 0, 2, rodata == nil ? 1 : 2, UInt32(commandSize + textCommandSize), 0, 0)
     file.le32(0x19, UInt32(commandSize))
     file.name("__DATA")
-    file.le64(0, 0, UInt64(dataOffset), UInt64(buildInfo?.count ?? 0))
+    file.le64(0, 0, UInt64(dataOffset), UInt64(dataSize))
     file.le32(3, 3, UInt32(sections), 0)
-    func sectionHeader(_ name: String, offset: UInt32, size: Int) {
+    func sectionHeader(_ name: String, segment: String = "__DATA", offset: UInt32, size: Int) {
         file.name(name)
-        file.name("__DATA")
+        file.name(segment)
         file.le64(0, UInt64(size))
         file.le32(offset, 3, 0, 0, 0, 0, 0, 0)
     }
@@ -248,8 +250,21 @@ private func image(buildInfo: Data?, cpu: UInt32 = 0x0100_000c) -> Data {
     sectionHeader("__data", offset: dataOffset, size: 0)
     if let buildInfo {
         sectionHeader("__go_buildinfo", offset: dataOffset, size: buildInfo.count)
-        file.append(buildInfo)
     }
+    if let pcln {
+        sectionHeader("__gopclntab", offset: dataOffset + UInt32(buildInfo?.count ?? 0), size: pcln.count)
+    }
+    if let rodata {
+        let offset = dataOffset + UInt32(dataSize)
+        file.le32(0x19, UInt32(textCommandSize))
+        file.name("__TEXT")
+        file.le64(0, 0, UInt64(offset), UInt64(rodata.count))
+        file.le32(5, 5, 1, 0)
+        sectionHeader("__rodata", segment: "__TEXT", offset: offset, size: rodata.count)
+    }
+    if let buildInfo { file.append(buildInfo) }
+    if let pcln { file.append(pcln) }
+    if let rodata { file.append(rodata) }
     return file
 }
 
@@ -515,4 +530,164 @@ private let otherGoApp = GoBuildInfo.parse(goVersion: "go1.26.0", modinfo: """
 
     let scanned = try #require(AppScanner(locations: [], testflight: TestFlightInventory(macRows: [])).readApp(at: bundle))
     #expect(scanned.runtime == .mygo)
+}
+
+/// Include a source-path decoy after the function names and read the selected
+/// slice through the production module and function readers.
+private func goImage(_ modules: [String], names: [String], decoy: String = "", rodata: Data? = nil,
+                     versions: [String: String] = [:]) -> Data {
+    let records = modules.map { "dep\t\($0)\t\(versions[$0] ?? "v1.2.3")\n" }.joined()
+    let table = Data((["runtime.main"] + names + [""]).joined(separator: "\0").utf8)
+    var pcln = Data()
+    pcln.le32(0xffff_fff1, 0x0804_0000)
+    pcln.le64(0, 0, 0, 72, UInt64(72 + table.count), 0, 0, 0)
+    pcln.append(table)
+    pcln.append(Data("\0\(decoy)\0".utf8))
+    return fat(image(buildInfo: section(modinfo: records), pcln: pcln, rodata: rodata))
+}
+
+private func goVerdict(_ modules: [String], names: [String], decoy: String = "") throws -> AppRuntime? {
+    let scratch = try Scratch(); defer { scratch.cleanUp() }
+    let bundle = try scratch.app(goImage(modules, names: names, decoy: decoy))
+    return AppRuntimeDetector.read(
+        bundleAt: bundle, isiOSAppOnMac: false, infoPlist: ["CFBundleExecutable": "demo"]).runtime
+}
+
+@Test func goDesktopFrameworksRequireTheModuleAndCompleteEntryName() throws {
+    let cases: [(String, String, AppRuntime)] = [
+        ("github.com/nsgo-dev/nsgo", "/internal/platform/macos.Run", .nsgo),
+        ("fyne.io/fyne/v2", "/app.(*fyneApp).Run", .fyne),
+        ("fyne.io/fyne/v2", "/internal/driver/glfw.(*window).ShowAndRun", .fyne),
+        ("gioui.org", "/app.Main", .gio),
+        ("gioui.org", "/app.osMain", .gio),
+    ]
+    for (module, suffix, expected) in cases {
+        let name = module + suffix
+        #expect(try goVerdict([module], names: [name]) == expected)
+        #expect(try goVerdict([module], names: ["fork/" + name, name + ".func1"], decoy: name) == nil)
+        #expect(try goVerdict([module + "/helper"], names: [name]) == nil)
+    }
+}
+
+@Test func goDesktopFrameworksResolveOnlyOneLinkedLoop() throws {
+    let mygo = "github.com/egoist/mygo"
+    let wails = "github.com/wailsapp/wails/v2"
+    let modules = [mygo, wails, "gioui.org"]
+    let mygoRun = mygo + ".(*Application).Run"
+    let wailsRun = wails + ".Run"
+    #expect(try goVerdict(modules, names: [mygoRun]) == .mygo)
+    #expect(try goVerdict(modules, names: [wailsRun]) == .wails)
+    #expect(try goVerdict(modules, names: ["gioui.org/app.Main"]) == .gio)
+    #expect(try goVerdict(modules, names: [mygoRun, wailsRun]) == nil)
+    #expect(try goVerdict(modules, names: []) == nil)
+    for (path, entry) in [
+        ("github.com/wailsapp/wails", ".(*App).Run"),
+        ("github.com/wailsapp/wails/v3", "/pkg/application.(*App).Run"),
+    ] {
+        #expect(try goVerdict([mygo, path], names: [path + entry]) == .wails)
+        #expect(try goVerdict([mygo, path], names: [mygoRun, path + entry]) == nil)
+    }
+}
+
+@Test func wailsVersionFollowsTheLinkedApplicationModule() throws {
+    let scratch = try Scratch(); defer { scratch.cleanUp() }
+    let v1 = "github.com/wailsapp/wails"
+    let v2 = v1 + "/v2"
+    let v3 = v1 + "/v3"
+    let mygo = AppRuntimeDetector.myGoModule
+    let direct = v2 + "/pkg/application.(*Application).Run"
+    let run = v3 + "/pkg/application.(*App).Run"
+    let versions = [v2: "v2.10.1", v3: "v3.0.0-alpha.7"]
+    let cases: [([String], [String], AppRuntime?, String?)] = [
+        ([v2], [], .wails, "2.10.1"),
+        ([v2, v3, mygo], [v2 + "/pkg/logger.New", mygo + ".IsDev", run], .wails, "3.0.0-alpha.7"),
+        ([v1, v2], [direct], .wails, "2.10.1"),
+        ([v1, v2], [direct, v2 + ".Run"], .wails, "2.10.1"),
+        ([v1, v3], [v1 + ".(*App).Run"], .wails, "1.2.3"),
+        ([v2, v3], [direct, run], .wails, nil),
+        ([v2, v3], [], nil, nil),
+        ([v2, mygo], [direct, mygo + ".(*Application).Run"], nil, nil),
+    ]
+    for (modules, names, runtime, version) in cases {
+        let bundle = try scratch.app(goImage(modules, names: names, versions: versions))
+        let result = AppRuntimeDetector.read(
+            bundleAt: bundle, isiOSAppOnMac: false, infoPlist: ["CFBundleExecutable": "demo"])
+        #expect(result.runtime == runtime, "\(names)")
+        #expect(RuntimeVersion.read(.wails, bundleAt: bundle, scanningBinaries: false) == version, "\(names)")
+    }
+}
+
+@Test func goReadsKeepTheOriginalImageAndDiscardItsFeedAfterReplacement() throws {
+    let scratch = try Scratch(); defer { scratch.cleanUp() }
+    let mygo = "github.com/egoist/mygo"
+    let wails = "github.com/wailsapp/wails/v2"
+    let key = Data(repeating: 7, count: 32).base64EncodedString()
+    let feed = "https://example.com/demo/update-darwin-arm64.json"
+    let rodata = Data("\(feed)\0\(key)\0".utf8)
+    let original = goImage([mygo, wails], names: [mygo + ".(*Application).Run"], rodata: rodata)
+    let bundle = try scratch.app(original)
+    let url = bundle.appendingPathComponent("Contents/MacOS/demo")
+    let pinned = try #require(RuntimeImage(url))
+    let info = try #require(pinned.goBuildInfo)
+    #expect(AppRuntimeDetector.goRuntime(info, image: pinned) == .mygo)
+    #expect(MyGoUpdateConfig.read(bundleAt: bundle) == MyGoUpdateConfig(feed: feed, publicKey: key))
+    #expect(pinned.myGoUpdate?.feed == feed)
+
+    // Both have valid config bytes. Only the original resolves to MyGo.
+    let replacement = goImage([mygo, wails, "gioui.org"], names: [wails + ".Run"], rodata: rodata)
+    try replacement.write(to: url, options: .atomic)
+    let fresh = try #require(RuntimeImage(url))
+    let updated = try #require(fresh.goBuildInfo)
+    #expect(updated != info)
+    #expect(AppRuntimeDetector.goRuntime(updated, image: fresh) == .wails)
+    #expect(MyGoUpdateConfig.read(bundleAt: bundle) == nil)
+    #expect(pinned.goBuildInfo == info)
+    #expect(AppRuntimeDetector.goRuntime(info, image: pinned) == .mygo)
+    #expect(pinned.myGoUpdate == nil)
+}
+
+@Test func staleGoDetailsRequireTheCurrentExecutableToOwnTheVersion() throws {
+    let scratch = try Scratch(); defer { scratch.cleanUp() }
+    let scanner = AppScanner(locations: [], testflight: TestFlightInventory(macRows: []))
+    let wails = "github.com/wailsapp/wails/v2"
+    let mygo = "github.com/egoist/mygo"
+    let cases: [(AppRuntime, String, String)] = [
+        (.nsgo, "github.com/nsgo-dev/nsgo", "/internal/platform/macos.Run"),
+        (.fyne, "fyne.io/fyne/v2", "/app.(*fyneApp).Run"),
+        (.gio, "gioui.org", "/app.Main"),
+        (.mygo, mygo, ".(*Application).Run"),
+        (.wails, wails, ".Run"),
+    ]
+    for (runtime, module, suffix) in cases {
+        let other = runtime == .wails ? mygo : wails
+        let otherRun = other + (other == mygo ? ".(*Application).Run" : ".Run")
+        let run = module + suffix
+        let original = goImage([module], names: [run])
+        let bundle = try scratch.app(original)
+        let url = bundle.appendingPathComponent("Contents/MacOS/demo")
+        let row = try #require(scanner.readApp(at: bundle))
+        let stale = try #require(row.runtime)
+        #expect(stale == runtime)
+        #expect(RuntimeVersion.read(stale, bundleAt: bundle, scanningBinaries: true) == "1.2.3")
+
+        // Read before rescanning, then repeat after the full read populated the cache.
+        let replacements: [([String], [String], AppRuntime?)] = [
+            (runtime == .mygo || runtime == .wails ? [module, other] : [module], [], nil),
+            ([module, other], [run, otherRun], nil),
+            ([module, other], [otherRun], other == mygo ? .mygo : .wails),
+        ]
+        for (modules, names, winner) in replacements {
+            try goImage(modules, names: names, versions: [other: "v2.3.4"]).write(to: url, options: .atomic)
+            for scan in [false, true, false] {
+                #expect(RuntimeVersion.read(stale, bundleAt: bundle, scanningBinaries: scan) == nil)
+            }
+            #expect(scanner.readApp(at: bundle)?.runtime == winner)
+            if let winner {
+                #expect(RuntimeVersion.read(winner, bundleAt: bundle, scanningBinaries: false) == "2.3.4")
+            }
+        }
+        try original.write(to: url, options: .atomic)
+        #expect(RuntimeVersion.read(stale, bundleAt: bundle, scanningBinaries: false) == "1.2.3")
+        #expect(scanner.readApp(at: bundle)?.runtime == stale)
+    }
 }

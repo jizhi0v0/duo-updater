@@ -51,6 +51,9 @@ private func read(_ runtime: AppRuntime, _ sections: [String: String]) throws ->
     #expect(try read(.gpui, cstring(
         "/Users/dev/herdr-wry/src/lib.rs",
         "/Users/dev/wry/src/lib.rs",
+        "/build/ordinary/src/wkwebview/mod.rs",
+        "/build/herdr-wry/src/wkwebview/mod.rs",
+        "https://example.org/wry-0.55.1/src/wkwebview/mod.rs",
         "wry::WebView",
         "wkwebview")).isEmpty)
 }
@@ -112,6 +115,8 @@ private func read(_ runtime: AppRuntime, _ sections: [String: String]) throws ->
         "glow",
         "/Users/dev/my-egui-wgpu/src/main.rs",
         "/Users/dev/glow-egui_glow/src/main.rs",
+        "/build/ordinary/src/native/glow_integration.rs",
+        "/images/egui-wgpu-logo.png",
         "/Users/dev/glow_integration.rs")).isEmpty)
 }
 
@@ -199,4 +204,15 @@ private func read(_ runtime: AppRuntime, _ sections: [String: String]) throws ->
     for runtime in [AppRuntime.gpui, .egui, .tauri, .wails] {
         #expect(RuntimeComposition.read(runtime, bundleAt: bundle).isEmpty)
     }
+}
+
+@Test func rustComponentsAcceptRelativeSourcesAndCargoGitCheckouts() throws {
+    for path in ["wry/src/wkwebview/mod.rs",
+                 "/cargo/git/checkouts/wry-0123456789abcdef/123abcd/src/wkwebview/mod.rs"] {
+        #expect(try read(.gpui, cstring(path)).map(\.id) == ["gpui.webview"])
+    }
+    #expect(try read(.egui, cstring("eframe/src/native/glow_integration.rs")).map(\.id) == ["egui.glow"])
+    #expect(try read(.gpui, cstring(
+        "/other/wry-0123456789abcdef/123abcd/src/wkwebview/mod.rs",
+        "/cargo/git/checkouts/wry-0123456789abcdef/other/src/wkwebview/mod.rs")).isEmpty)
 }

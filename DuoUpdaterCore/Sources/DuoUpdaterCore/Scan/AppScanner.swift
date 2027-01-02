@@ -994,19 +994,18 @@ public struct AppScanner: Sendable {
         // Apple's frameworks does it link" and "against which SDK". The detector
         // decides which binary is the app; the SDK is taken from that one, out of
         // the load commands the detector already had parsed.
-        let loadCommands = LoadCommandMemo()
-        let runtimeReading = AppRuntimeDetector.read(
+        let images = AppRuntimeDetector.Images()
+        let detected = AppRuntimeDetector.read(
             bundleAt: bundleURL, isiOSAppOnMac: isiOSAppOnMac, infoPlist: plist,
-            linkedLibraries: loadCommands.linkedLibraries,
-            goBuildInfo: loadCommands.goBuildInfo,
-            markers: loadCommands.markers)
-        let buildSDK = runtimeReading.binary.flatMap(loadCommands.buildSDK)
-        // A MyGo app's update feed and key live in its binary, not in a file
-        // (`MyGoUpdateConfig`), so they are read from the binary the detector
-        // just proved to be MyGo, and only from that one: one section, located by
-        // the load commands already parsed.
-        let myGoUpdate = runtimeReading.runtime == .mygo
-            ? runtimeReading.binary.flatMap(loadCommands.myGoUpdate) : nil
+            images: images, linkedLibraries: images.linkedLibraries,
+            goBuildInfo: images.goBuildInfo, markers: images.markers)
+        let selected = detected.binary.flatMap(images.image)
+        let sdk = selected?.commands?.buildSDK
+        // The feed and key must come from the image whose entry point won.
+        let config = detected.runtime == .mygo ? selected?.myGoUpdate : nil
+        let runtimeReading = images.validated(detected)
+        let buildSDK = runtimeReading.binary == nil ? nil : sdk
+        let myGoUpdate = runtimeReading.runtime == .mygo ? config : nil
 
         return InstalledApp(
             name: displayName,
@@ -1046,44 +1045,6 @@ public struct AppScanner: Sendable {
             buildSDK: buildSDK,
             metadataName: metadataName
         )
-    }
-
-    /// Each executable's load commands, parsed at most once within one bundle's
-    /// read. The detector is handed only the library half through its injectable
-    /// reader; the SDK half is asked for afterwards about whichever binary it
-    /// settled on, which is always one it already read — except a wrapped iOS
-    /// app's, which the detector names without reading.
-    private final class LoadCommandMemo {
-        private var parsed: [String: MachOImports.LoadCommands?] = [:]
-
-        private func commands(at url: URL) -> MachOImports.LoadCommands? {
-            if let hit = parsed[url.path] { return hit }
-            let read = MachOImports.loadCommands(at: url)
-            parsed[url.path] = .some(read)
-            return read
-        }
-
-        func linkedLibraries(at url: URL) -> Set<String>? {
-            commands(at: url).map { Set($0.dylibs.keys) }
-        }
-
-        func buildSDK(at url: URL) -> BuildSDK? {
-            commands(at: url)?.buildSDK
-        }
-
-        func goBuildInfo(at url: URL) -> GoBuildInfo? {
-            commands(at: url)?.goBuildInfo.flatMap { GoBuildInfo.read(at: url, section: $0) }
-        }
-
-        func markers(at url: URL) -> Set<AppRuntimeDetector.BinaryMarker>? {
-            commands(at: url)?.section("__TEXT", "__cstring")
-                .flatMap { AppRuntimeDetector.BinaryMarker.read(at: url, section: $0.range) }
-        }
-
-        func myGoUpdate(at url: URL) -> MyGoUpdateConfig? {
-            commands(at: url)?.section("__TEXT", "__rodata")
-                .flatMap { MyGoUpdateConfig.read(binaryAt: url, rodata: $0.range) }
-        }
     }
 
     /// JetBrains EAP bundles report a noisy `CFBundleShortVersionString` —

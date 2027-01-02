@@ -701,6 +701,29 @@ private let tauriFiles = ["/registry/tauri-2.13.1/src/webview/plugin.rs", "/regi
     #expect(RuntimeVersion.read(.tauri, bundleAt: bundle, scanningBinaries: true) == nil)
 }
 
+@Test func tauriBadgeDoesNotSettleLateVersionOrHigherPriorityEvidence() throws {
+    let builder = try BundleBuilder(); defer { builder.cleanUp() }
+    let bundle = try builder.app("MixedRecords")
+    let backend = "/registry/tauri-runtime-wry-2.14.0/src/lib.rs"
+    let old = tauriFiles.map { $0.replacingOccurrences(of: "2.13.1", with: "1.6.7") }
+    let filler = "/registry/other-0.1.0/src/lib.rs"
+    let paths = tauriFiles + [backend, filler]
+    // Both the backend and a complete core pair precede the next records
+    // window. The badge is already proven, the version is not.
+    let padding: [String: [UInt32]] = [filler: Array(repeating: 12, count: 3_000)]
+    for (late, expected): ([String], String?) in [(old, nil), ([old[0]], "2.13.1")] {
+        try writeLocations(paths + late, in: bundle, linksWebKit: true, linesByPath: padding)
+        #expect(detect(bundle, libraries: reader(appKit, webKit)) == .tauri)
+        #expect(RuntimeVersion.read(.tauri, bundleAt: bundle, scanningBinaries: false) == nil)
+        #expect(RuntimeVersion.read(.tauri, bundleAt: bundle, scanningBinaries: true) == expected)
+        #expect(detect(bundle, libraries: reader(appKit, webKit)) == .tauri)
+        #expect(RuntimeVersion.read(.tauri, bundleAt: bundle, scanningBinaries: false) == expected)
+    }
+    try writeLocations(paths + nshCoreFiles + nshPlatformFiles, in: bundle,
+                       literals: [nshEntry], linksWebKit: true, linesByPath: padding)
+    #expect(detect(bundle, libraries: reader(appKit, webKit)) == .nsh)
+}
+
 @Test func aRestoredExecutableDoesNotReviveAnInvalidReading() throws {
     let builder = try BundleBuilder(); defer { builder.cleanUp() }
     let registry = try builder.app("Registry"), other = try builder.app("Other")

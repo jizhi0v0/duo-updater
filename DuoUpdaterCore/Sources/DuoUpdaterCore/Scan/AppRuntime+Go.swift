@@ -9,9 +9,9 @@ extension AppRuntimeDetector {
         goEntry(info, image: image)?.runtime
     }
 
-    static func wailsVersion(_ image: RuntimeImage) -> String? {
+    static func goVersion(_ runtime: AppRuntime, in image: RuntimeImage) -> String? {
         guard let info = image.goBuildInfo, let entry = goEntry(info, image: image),
-              entry.runtime == .wails, let path = entry.module else { return nil }
+              entry.runtime == runtime, let path = entry.module else { return nil }
         return info.module(path)?.builtVersion
     }
 

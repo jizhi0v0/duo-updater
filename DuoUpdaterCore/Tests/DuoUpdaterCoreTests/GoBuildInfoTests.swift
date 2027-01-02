@@ -645,3 +645,49 @@ private func goVerdict(_ modules: [String], names: [String], decoy: String = "")
     #expect(AppRuntimeDetector.goRuntime(info, image: pinned) == .mygo)
     #expect(pinned.myGoUpdate == nil)
 }
+
+@Test func staleGoDetailsRequireTheCurrentExecutableToOwnTheVersion() throws {
+    let scratch = try Scratch(); defer { scratch.cleanUp() }
+    let scanner = AppScanner(locations: [], testflight: TestFlightInventory(macRows: []))
+    let wails = "github.com/wailsapp/wails/v2"
+    let mygo = "github.com/egoist/mygo"
+    let cases: [(AppRuntime, String, String)] = [
+        (.nsgo, "github.com/nsgo-dev/nsgo", "/internal/platform/macos.Run"),
+        (.fyne, "fyne.io/fyne/v2", "/app.(*fyneApp).Run"),
+        (.gio, "gioui.org", "/app.Main"),
+        (.mygo, mygo, ".(*Application).Run"),
+        (.wails, wails, ".Run"),
+    ]
+    for (runtime, module, suffix) in cases {
+        let other = runtime == .wails ? mygo : wails
+        let otherRun = other + (other == mygo ? ".(*Application).Run" : ".Run")
+        let run = module + suffix
+        let original = goImage([module], names: [run])
+        let bundle = try scratch.app(original)
+        let url = bundle.appendingPathComponent("Contents/MacOS/demo")
+        let row = try #require(scanner.readApp(at: bundle))
+        let stale = try #require(row.runtime)
+        #expect(stale == runtime)
+        #expect(RuntimeVersion.read(stale, bundleAt: bundle, scanningBinaries: true) == "1.2.3")
+
+        // Read before rescanning, then repeat after the full read populated the cache.
+        let replacements: [([String], [String], AppRuntime?)] = [
+            (runtime == .mygo || runtime == .wails ? [module, other] : [module], [], nil),
+            ([module, other], [run, otherRun], nil),
+            ([module, other], [otherRun], other == mygo ? .mygo : .wails),
+        ]
+        for (modules, names, winner) in replacements {
+            try goImage(modules, names: names, versions: [other: "v2.3.4"]).write(to: url, options: .atomic)
+            for scan in [false, true, false] {
+                #expect(RuntimeVersion.read(stale, bundleAt: bundle, scanningBinaries: scan) == nil)
+            }
+            #expect(scanner.readApp(at: bundle)?.runtime == winner)
+            if let winner {
+                #expect(RuntimeVersion.read(winner, bundleAt: bundle, scanningBinaries: false) == "2.3.4")
+            }
+        }
+        try original.write(to: url, options: .atomic)
+        #expect(RuntimeVersion.read(stale, bundleAt: bundle, scanningBinaries: false) == "1.2.3")
+        #expect(scanner.readApp(at: bundle)?.runtime == stale)
+    }
+}

@@ -105,22 +105,10 @@ public enum RuntimeVersion {
         case .chromium:
             guard scanningBinaries else { return nil }
             version = chromiumVersion(bundleAt: bundleURL)
-        case .mygo:
-            // The module version the detector's evidence carries anyway — a
-            // section read, not a walk, so `scanningBinaries` does not apply.
-            version = image?.goBuildInfo?
-                .module(AppRuntimeDetector.myGoModule)?.builtVersion
-        case .nsgo:
-            version = image?.goBuildInfo?
-                .module(AppRuntimeDetector.nsGoModule)?.builtVersion
-        case .fyne:
-            version = image?.goBuildInfo?
-                .module(AppRuntimeDetector.fyneModule)?.builtVersion
-        case .gio:
-            version = image?.goBuildInfo?
-                .module(AppRuntimeDetector.gioModule)?.builtVersion
-        case .wails:
-            version = image.flatMap(AppRuntimeDetector.wailsVersion)
+        case .mygo, .nsgo, .fyne, .gio, .wails:
+            // A stale detail row can name a framework now linked only as a helper.
+            // Recheck ownership using the same bounded sections as detection.
+            version = image.flatMap { AppRuntimeDetector.goVersion(runtime, in: $0) }
         case .flutter, .native, .catalyst, .iOSApp, .reactNative, .gpui, .egui, .nsh, .blood:
             version = nil
         }

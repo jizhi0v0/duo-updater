@@ -72,6 +72,57 @@ enum BloodRuntimeProbe {
         print("CASE sidebar-manager-refresh")
     }
 
+    static func checkGoRow(_ app: InstalledApp, runtime: AppRuntime, version: String?, feed: MyGoUpdateConfig) {
+        precondition(app.runtime == runtime)
+        let expected = runtime == .mygo ? feed : nil
+        precondition(app.myGoUpdate == expected && MyGoUpdateConfig.read(bundleAt: app.path) == expected)
+        for scan in [false, true] {
+            precondition(RuntimeVersion.read(runtime, bundleAt: app.path, scanningBinaries: scan) == version)
+        }
+    }
+
+    // Keep the old row open while replacing the executable with another build
+    // that still carries its module. A mere module lookup would keep its version.
+    static func checkGoReplacement(
+        _ first: InstalledApp, with next: InstalledApp, scanner: AppScanner,
+        runtime: AppRuntime, version: String, feed: MyGoUpdateConfig
+    ) throws {
+        let relative = "Contents/MacOS/blood"
+        let bin = first.path.appendingPathComponent(relative)
+        let replacement = next.path.appendingPathComponent(relative)
+        let original = bin.appendingPathExtension("original")
+        let staged = bin.appendingPathExtension("staged")
+        let modules = GoBuildInfo.read(at: bin)!
+        precondition(GoBuildInfo.read(at: replacement) == modules)
+        let winner: AppRuntime = runtime == .mygo ? .wails : .native
+        let newVersion = winner == .wails ? "2.17.8" : nil
+        checkGoRow(first, runtime: runtime, version: version, feed: feed)
+        try FileManager.default.copyItem(at: bin, to: original)
+        try FileManager.default.copyItem(at: replacement, to: staged)
+        precondition(rename(staged.path, bin.path) == 0)
+        // Exercise the cheap miss before a deep miss can seed the cache.
+        for scan in [false, true, false] {
+            precondition(RuntimeVersion.read(runtime, bundleAt: first.path, scanningBinaries: scan) == nil)
+        }
+        precondition(MyGoUpdateConfig.read(bundleAt: first.path) == nil)
+        for reader in [scanner, AppScanner(locations: [])] {
+            let refreshed = reader.scan(bundlesAt: [first.path])[0]
+            precondition(refreshed.bundleID == first.bundleID && refreshed.path == first.path)
+            precondition(first.runtime == runtime)
+            checkGoRow(refreshed, runtime: winner, version: newVersion, feed: feed)
+            precondition(RuntimeVersion.read(runtime, bundleAt: first.path, scanningBinaries: true) == nil)
+        }
+        precondition(rename(original.path, bin.path) == 0)
+        let restored = scanner.scan(bundlesAt: [first.path])[0]
+        precondition(restored.bundleID == first.bundleID && restored.path == first.path)
+        checkGoRow(restored, runtime: runtime, version: version, feed: feed)
+        if winner == .wails {
+            for scan in [false, true] {
+                precondition(RuntimeVersion.read(.wails, bundleAt: first.path, scanningBinaries: scan) == nil)
+            }
+        }
+    }
+
     static func exercise(home: URL) async throws {
         checkSidebarTools(home: home)
         let fixtures = Bundle.main.resourceURL!.appendingPathComponent("Fixtures")
@@ -162,6 +213,34 @@ enum BloodRuntimeProbe {
         }
         print("CASE wails-entry-version")
 
+        let config = owner.myGoUpdate!
+        for kind in ["v2Direct", "v2DirectBoth"] {
+            let app = try sample(kind)
+            BloodAcceptance.checkEmbeddedFeed(in: app.path, config: config)
+            let direct = kind == "v2Direct"
+            checkGoRow(app, runtime: direct ? .wails : .native, version: direct ? "2.17.8" : nil, feed: config)
+            for scan in [false, true] {
+                precondition(RuntimeVersion.read(.mygo, bundleAt: app.path, scanningBinaries: scan) == nil)
+                if !direct {
+                    precondition(RuntimeVersion.read(.wails, bundleAt: app.path, scanningBinaries: scan) == nil)
+                }
+            }
+        }
+        print("CASE wails-direct-entry")
+
+        let replacements: [(String, String, AppRuntime, String)] = [
+            ("nsgo", "moduleOnly", .nsgo, "0.8.0"),
+            ("fyne", "fyneOnly", .fyne, "2.8.5"),
+            ("gio", "gioOnly", .gio, "0.10.3"),
+            ("mygoLoop", "cross", .mygo, "0.11.1"),
+            ("v3", "v3Both", .wails, "3.0.0-beta.24"),
+        ]
+        for (kind, other, runtime, version) in replacements {
+            try checkGoReplacement(sample(kind), with: sample(other), scanner: scanner,
+                                   runtime: runtime, version: version, feed: config)
+        }
+        print("CASE go-stale-detail")
+
         let dual = try sample("dual")
         try BloodAcceptance.goReplacement(home: home, first: both.path, second: dual.path, owner: owner.path)
         print("CASE go-image-replacement")
@@ -242,6 +321,21 @@ enum BloodRuntimeProbe {
             }
         }
         print("CASE tauri-core-version")
+        let groups: [(String, AppRuntime, String?)] = [
+            ("tauriSplit", .native, nil), ("tauriTwoPairs", .tauri, nil),
+            ("tauriNewPair", .tauri, "2.13.1"), ("tauriOldPair", .tauri, "1.6.7"),
+        ]
+        for cargo in [false, true] {
+            for (kind, expected, version) in groups {
+                let app = try sample(kind, cargo: cargo)
+                precondition(app.runtime == expected, kind)
+                BloodAcceptance.checkTauriGroups(bundle: app.path, expected: expected, version: version)
+                let refreshed = scanner.scan(bundlesAt: [app.path])[0]
+                precondition(refreshed.runtime == expected, kind)
+                precondition(RuntimeVersion.read(.tauri, bundleAt: app.path, scanningBinaries: false) == version)
+            }
+        }
+        print("CASE tauri-registry-groups")
         try checkRust("alias", .native)
         try checkRust("gpuiOnly", .gpui)
         print("CASE rust-source-alias")

@@ -5,6 +5,7 @@
 
 #define MYGO "dep\tgithub.com/egoist/mygo\tv0.11.1\n"
 #define MYGO_RUN "github.com/egoist/mygo.(*Application).Run"
+#define WAILS2_DIRECT "github.com/wailsapp/wails/v2/pkg/application.(*Application).Run"
 #define WAILS3_RUN "github.com/wailsapp/wails/v3/pkg/application.(*App).Run"
 
 #ifdef FIXTURE_tauriMixed
@@ -29,7 +30,7 @@
 #ifdef FIXTURE_v3Logger
 #define ENTRY "github.com/wailsapp/wails/v2/pkg/logger.New\0" WAILS3_RUN
 #else
-#define ENTRY "github.com/wailsapp/wails/v2/pkg/application.(*Application).Run\0" WAILS3_RUN
+#define ENTRY WAILS2_DIRECT "\0" WAILS3_RUN
 #endif
 #elif defined(FIXTURE_v3) || defined(FIXTURE_v3Both)
 #define MODULES MYGO "dep\tgithub.com/wailsapp/wails/v3\tv3.0.0-beta.24\n"
@@ -69,10 +70,15 @@
 #elif defined(FIXTURE_gio)
 #define MODULES "dep\tgioui.org\tv0.10.3\n"
 #define ENTRY "gioui.org/app.osMain"
-#elif defined(FIXTURE_cross) || defined(FIXTURE_both) || defined(FIXTURE_mygoLoop)
-#define MODULES "dep\tgithub.com/egoist/mygo\tv0.11.1\ndep\tgithub.com/wailsapp/wails/v2\tv2.17.8\n"
+#elif defined(FIXTURE_cross) || defined(FIXTURE_both) || defined(FIXTURE_mygoLoop) || \
+      defined(FIXTURE_v2Direct) || defined(FIXTURE_v2DirectBoth)
+#define MODULES MYGO "dep\tgithub.com/wailsapp/wails/v2\tv2.17.8\n"
 #if defined(FIXTURE_mygoLoop)
-#define ENTRY "github.com/egoist/mygo.(*Application).Run"
+#define ENTRY MYGO_RUN
+#elif defined(FIXTURE_v2Direct)
+#define ENTRY WAILS2_DIRECT
+#elif defined(FIXTURE_v2DirectBoth)
+#define ENTRY WAILS2_DIRECT "\0" MYGO_RUN
 #elif defined(FIXTURE_cross)
 #define ENTRY "github.com/wailsapp/wails/v2.Run"
 #else
@@ -184,6 +190,24 @@ RECORDS tauri[] = { FILE_PAIR(TAURI "webview/plugin.rs"), FILE_PAIR(TAURI "app.r
 #if defined(FIXTURE_custom) || defined(FIXTURE_noKit) || defined(FIXTURE_backendOnly) || \
     defined(FIXTURE_corePair) || defined(FIXTURE_fakeCore)
 RECORDS backend[] = { FILE_PAIR(BACKEND) };
+#endif
+
+// Put the backend before both core groups. A scan can settle the badge
+// after the first complete pair but must see the rest to resolve a version.
+#if defined(FIXTURE_tauriSplit) || defined(FIXTURE_tauriTwoPairs) || \
+    defined(FIXTURE_tauriNewPair) || defined(FIXTURE_tauriOldPair)
+#define OLDER "registry/tauri-1.6.7/src/"
+RECORDS registry[] = {
+    FILE_PAIR(BACKEND),
+    FILE_PAIR(OLDER "app.rs"),
+#if defined(FIXTURE_tauriTwoPairs) || defined(FIXTURE_tauriOldPair)
+    FILE_PAIR(OLDER "webview/plugin.rs"),
+#endif
+    FILE_PAIR(TAURI "webview/plugin.rs"),
+#if defined(FIXTURE_tauriTwoPairs) || defined(FIXTURE_tauriNewPair)
+    FILE_PAIR(TAURI "app.rs"),
+#endif
+};
 #endif
 
 // Even fully formed records must not promote documentation links into paths.

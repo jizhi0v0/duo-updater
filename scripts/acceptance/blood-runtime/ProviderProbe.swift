@@ -14,6 +14,38 @@ public enum BloodAcceptance {
         precondition(rename(staged.path, link.path) == 0)
     }
 
+    public static func checkEmbeddedFeed(in bundle: URL, config: MyGoUpdateConfig) {
+        let image = RuntimeImage(bundle.appendingPathComponent("Contents/MacOS/blood"))!
+        precondition(image.myGoUpdate == config)
+        precondition(image.goBuildInfo?.module(AppRuntimeDetector.myGoModule)?.builtVersion == "0.11.1")
+        precondition(image.goBuildInfo?.module("github.com/wailsapp/wails/v2")?.builtVersion == "2.17.8")
+    }
+
+    public static func checkTauriGroups(bundle: URL, expected: AppRuntime, version: String?) {
+        let bin = bundle.appendingPathComponent("Contents/MacOS/blood")
+        let images = AppRuntimeDetector.Images()
+        let image = images.image(at: bin)!
+        let key = image.identity.cacheKey
+        let file = TauriProofStore.shared.resolvedFileURL
+        func persisted() -> String?? {
+            TauriProofStore(fileURL: file).lookup(forBundleAt: bundle.path, identity: key)
+        }
+        // The initial scanner may settle a badge before reaching a second
+        // complete group. No detail answer should be on disk yet.
+        precondition(persisted() == nil)
+        precondition(RuntimeVersion.read(.tauri, bundleAt: bundle, scanningBinaries: false) == nil)
+        precondition(MachOImports.links(images.linkedLibraries(at: bin)!, framework: "WebKit"))
+        let crates = RustSourceLocations.confirmed(
+            in: image, candidates: images.markers(at: bin)!, constants: nil, legacyTauri: { _ in false })
+        precondition(crates.contains(.tauriWry) && crates.contains(.tauri) == (expected == .tauri))
+        precondition(persisted() == nil)
+        for scan in [true, true, false] {
+            precondition(RuntimeVersion.read(.tauri, bundleAt: bundle, scanningBinaries: scan) == version)
+            precondition(persisted() == .some(version))
+        }
+        precondition(image.isCurrent)
+    }
+
     public static func goReplacement(home: URL, first: URL, second: URL, owner: URL) throws {
         let bundle = home.appendingPathComponent(UUID().uuidString + ".app")
         let bin = "Contents/MacOS/blood"

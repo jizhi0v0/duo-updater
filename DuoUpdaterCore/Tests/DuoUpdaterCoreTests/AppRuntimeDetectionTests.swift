@@ -134,6 +134,27 @@ private func cargoBundlePlist() -> [String: Any] {
     }
 }
 
+@Test(arguments: ["Resources/app/package.json", "Resources/app-update.yml"])
+func packagedToolkitsTakePriorityOverElectronMetadata(marker: String) throws {
+    let builder = try BundleBuilder(); defer { builder.cleanUp() }
+    let flutter = try builder.app("Flutter", frameworks: ["FlutterMacOS.framework"], files: [marker])
+    let qt = try builder.app("Qt", frameworks: ["QtCore.framework"], files: [marker])
+    let pyQt = try builder.app("Python", frameworks: ["Python.framework", "PyQt6"], files: [marker])
+    let java = try builder.app("IDE", directories: ["jbr"], files: [marker])
+    #expect(detect(flutter) == .flutter)
+    #expect(detect(qt) == .qt)
+    #expect(detect(pyQt) == .qt)
+    #expect(detect(java) == .java)
+}
+
+@Test func electronFrameworkOrArchiveStillTakesPriorityOverBundledToolkits() throws {
+    let builder = try BundleBuilder(); defer { builder.cleanUp() }
+    let named = try builder.app("Named", frameworks: ["Electron Framework.framework", "QtCore.framework"])
+    let packed = try builder.app("Packed", frameworks: ["FlutterMacOS.framework"], files: ["Resources/app.asar"])
+    #expect(detect(named) == .electron)
+    #expect(detect(packed) == .electron)
+}
+
 @Test func aCEFHelperLayoutIsNotReadAsElectron() throws {
     // Spotify's shape: `<name> Helper (Renderer).app` sitting in Contents/Frameworks
     // exactly where Electron puts its own helpers, with no JavaScript payload
@@ -914,11 +935,21 @@ private let tauriFiles = ["/registry/tauri-2.13.1/src/webview/plugin.rs", "/regi
     #expect(AppRuntimeDetector.frameworks(in: ["/usr/lib/libSystem.B.dylib"]).names == [])
 }
 
+@Test func webKitAloneDoesNotDetermineTheRuntime() throws {
+    let builder = try BundleBuilder(); defer { builder.cleanUp() }
+    let bundle = try builder.app("Web")
+    let reading = AppRuntimeDetector.read(
+        bundleAt: bundle, isiOSAppOnMac: false, infoPlist: ["CFBundleExecutable": "Stub"],
+        linkedLibraries: reader(webKit))
+    #expect(reading.frameworks == [.webKit])
+    #expect(reading.runtime == nil)
+}
+
 @Test func theNameOrderIsFixed() {
     // A set has no order; a row that reshuffled its own description between
     // launches would look like it had changed its mind about the app.
-    let all = AppRuntimeDetector.frameworks(in: [swiftUI, appKit, catalystUIKit])
-    #expect(all.names == ["AppKit", "SwiftUI", "UIKit"])
+    let all = AppRuntimeDetector.frameworks(in: [webKit, swiftUI, appKit, catalystUIKit])
+    #expect(all.names == ["AppKit", "SwiftUI", "UIKit", "WebKit"])
 }
 
 @Test func swiftUIWithoutAppKitIsStillNative() throws {
@@ -960,9 +991,21 @@ private let tauriFiles = ["/registry/tauri-2.13.1/src/webview/plugin.rs", "/regi
     #expect(reading.frameworks == .appKit)
 }
 
+@Test func wrappedAppsReportInnerLinksWithoutChangingTheirBadge() throws {
+    let builder = try BundleBuilder(); defer { builder.cleanUp() }
+    for react in [false, true] {
+        let files = react ? ["Main", "main.jsbundle", "Frameworks/React.framework"] : ["Main"]
+        let bundle = try wrappedIOSApp(builder, react ? "React" : "Phone", files: files)
+        let reading = AppRuntimeDetector.read(
+            bundleAt: bundle, isiOSAppOnMac: true, infoPlist: ["CFBundleExecutable": "Main"],
+            linkedLibraries: reader(byPath: ["WrappedBundle/Main": [catalystUIKit, webKit]], default: [appKit]))
+        #expect(reading.runtime == (react ? .reactNative : .iOSApp))
+        #expect(reading.frameworks == [.uiKit, .webKit])
+    }
+}
+
 @Test func aWrappedIOSAppReportsNoFrameworksRatherThanGuessing() throws {
-    // Its executable is inside the wrapper, not where every other bundle keeps
-    // one, so nothing was read and nothing is claimed.
+    // No executable was identified, so no link can be claimed.
     let builder = try BundleBuilder(); defer { builder.cleanUp() }
     let bundle = builder.root.appendingPathComponent("Wrapped.app")
     try FileManager.default.createDirectory(
@@ -1058,9 +1101,8 @@ private let tauriFiles = ["/registry/tauri-2.13.1/src/webview/plugin.rs", "/regi
     // `InstalledApp.linkedFrameworks` is documented as the link list of whichever
     // executable `runtime` describes. Docker's are two different binaries: its
     // launcher is a Go daemon linking AppKit, its Electron stub links only the
-    // framework. `RuntimeTag.linkedLine` draws this only for `.native` and
-    // `.catalyst`, so nothing renders it for Docker either way — the contract is
-    // what is being kept here, ahead of the first consumer that relies on it.
+    // framework. The launcher’s linked frameworks must stay out of the
+    // nested app’s summary.
     let builder = try BundleBuilder(); defer { builder.cleanUp() }
     let wrapper = try builder.app("Docker", executable: "com.docker.backend")
     try builder.nest(try builder.app("Docker Desktop", frameworks: ["Electron Framework.framework"]),

@@ -190,11 +190,44 @@ done
 
 "${assembly[@]}" -DGLOBAL_CEF -o "$stage/desktop/GlobalCEF"
 "${compiler[@]}" -DGLOBAL_CEF "$testdir/DesktopLoader.S" -o "$stage/desktop/GlobalCEFBare"
-"${assembly[@]}" -DGLOBAL_CEF -DCEF_APPLICATION -x objective-c "$desktop" \
-    -framework AppKit -o "$stage/desktop/GlobalSDK"
+sdk=("${assembly[@]}" -DGLOBAL_CEF -DCEF_APPLICATION -x objective-c "$desktop" -framework AppKit)
+"${sdk[@]}" -o "$stage/desktop/GlobalOpaque"
+"${sdk[@]}" -DPLUGIN_PATH -o "$stage/desktop/GlobalOpaquePlugin"
+"${sdk[@]}" -DDIRECT_PATH -DPLUGIN_PATH -o "$stage/desktop/GlobalPlugin"
+"${sdk[@]}" -DDIRECT_PATH -o "$stage/desktop/GlobalSDK"
 "${intel[@]}" -dynamiclib -DNOTES_PLUGIN -DNOTES_ENTRY '-DVERSION="42.10.2"' \
     -install_name @rpath/Renamed.framework/Renamed -o "$stage/IntelVersion.dylib"
 lipo -create "$stage/IntelVersion.dylib" "$stage/desktop/WithoutNotes.dylib" -output "$stage/desktop/UniversalNotes.dylib"
+
+# A fallback placed before main still runs only when the plugin lookup fails.
+printf '_openEditor\n_main\n' > "$stage/entry-order"
+"${launcher[@]}" -DLAZY_OPEN -DFRONT_HELPER "-Wl,-order_file,$stage/entry-order" -o "$stage/desktop/FrontHelper"
+
+# The weak entry is absent on this CPU, but available in the other slice.
+"${launcher[@]}" -DWEAK_ENTRY "$standard" "$stage/desktop/NotesEntry.dylib" -o "$stage/desktop/WeakEntry"
+lipo -create "$stage/desktop/Notes.dylib" "$stage/desktop/IntelNotes.dylib" -output "$stage/desktop/WeakNotes.dylib"
+
+browserID="@rpath/Browser Framework.framework/Browser Framework"
+"${intel[@]}" -dynamiclib -DCHROME_ONLY -install_name "$browserID" -o "$stage/desktop/IntelBrowser.dylib"
+"${compiler[@]}" -dynamiclib -DCHROME_ONLY -DTOKENLESS -install_name "$browserID" "$desktop" -o "$stage/Tokenless.dylib"
+# lipo places Intel first. Put the tokenless arm64 image first so a read
+# that starts in the correct slice but runs to EOF will find the wrong token.
+python3 - "$stage" <<'PYFAT'
+from pathlib import Path
+import struct, sys
+stage = Path(sys.argv[1])
+desktop = stage / "desktop"
+for arm, name in [(stage / "Tokenless.dylib", "UniversalBrowser.dylib"),
+                  (desktop / "Browser Framework.dylib", "VersionedBrowser.dylib")]:
+    fat = bytearray(struct.pack(">II", 0xcafebabe, 2) + bytes(40))
+    for i, source in enumerate([arm, desktop / "IntelBrowser.dylib"]):
+        image = source.read_bytes()
+        cpu, subtype = struct.unpack_from("<II", image, 4)
+        fat.extend(bytes(-len(fat) % 16384))
+        struct.pack_into(">IIIII", fat, 8 + i * 20, cpu, subtype, len(fat), len(image), 14)
+        fat.extend(image)
+    (desktop / name).write_bytes(fat)
+PYFAT
 
 # Run the freshly compiled controls before packaging them for read-only scans.
 (
@@ -216,7 +249,8 @@ lipo -create "$stage/IntelVersion.dylib" "$stage/desktop/WithoutNotes.dylib" -ou
     cp ResolvedOther ResolvedEntry PositionOther PositionEntry StringOther StringLayout ../controls/MacOS/
     cp SpillOverwrite SpillAdjacent SavedLookup ../controls/MacOS/
     cp OwnFallback OtherFallback NotesFirst MissingFirst SplitFallback PrintedOnly ../controls/MacOS/
-    cp PluginFirst LazyOpen LazyOpenBare UnknownTest UnknownTestBare GlobalCEF GlobalCEFBare GlobalSDK ../controls/MacOS/
+    cp PluginFirst LazyOpen LazyOpenBare UnknownTest UnknownTestBare GlobalCEF GlobalCEFBare ../controls/MacOS/
+    cp FrontHelper WeakEntry GlobalOpaque GlobalOpaquePlugin GlobalPlugin GlobalSDK ChromeMain ../controls/MacOS/
     cd ../controls/MacOS
     check_entry() {
         local name=$1 expected=$2 status=0
@@ -249,13 +283,26 @@ lipo -create "$stage/IntelVersion.dylib" "$stage/desktop/WithoutNotes.dylib" -ou
     cp ../../desktop/ChromeOnly.dylib "../Frameworks/$browser.framework/$browser"
     check_entry DualLookup 154
     test "$(./Printable)" = "executed 153"
+    cp ../../desktop/UniversalBrowser.dylib "../Frameworks/$browser.framework/$browser"
+    check_entry ChromeMain 154
+    cp ../../desktop/VersionedBrowser.dylib "../Frameworks/$browser.framework/$browser"
+    check_entry ChromeMain 2
+    check_entry GlobalOpaquePlugin 27
+    check_entry GlobalOpaque 152
+    check_entry GlobalPlugin 27
     check_entry GlobalSDK 152
     for weak in LazyOpen UnknownTest GlobalCEF; do
         check_entry "$weak" 27
         check_entry "${weak}Bare" 27
     done
+    cp ../../desktop/WeakNotes.dylib ../Frameworks/Renamed.framework/Renamed
+    check_entry WeakEntry 27
+    cp ../../desktop/NotesEntry.dylib ../Frameworks/Renamed.framework/Renamed
+    check_entry FrontHelper 27
     check_entry PluginFirst 27
     cp ../../desktop/OtherPlugin.dylib ../Frameworks/libUnrelated.dylib
+    check_entry LazyOpen 38
+    check_entry FrontHelper 38
     check_entry PluginFirst 38
     cp ../../desktop/ShowNotes.dylib ../Frameworks/libUnrelated.dylib
     check_entry PluginFirst 27

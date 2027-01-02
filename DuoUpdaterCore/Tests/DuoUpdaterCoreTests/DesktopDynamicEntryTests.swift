@@ -118,6 +118,24 @@ private func dynamicBundle() throws -> URL {
     #expect(try runtime([]) == nil)
 }
 
+@Test func independentSuccessfulLookupsCannotSelectAnEngineByCodeOrder() throws {
+    let app = try dynamicBundle()
+    defer { try? FileManager.default.removeItem(at: app) }
+    try DesktopFixture.electron(in: app, stem: "Editor")
+    let other = "Frameworks/Other.dylib"
+    let strings = ["ElectronMain", "ShowNotes", "../Frameworks/Editor.framework/Editor", "../" + other]
+    for first in [0, 1] {
+        let names = [strings[first], strings[1 - first]]
+        let paths = [strings[2 + first], strings[3 - first]]
+        let loader = MachO.loader(strings: strings, lookups: names, opens: paths, independent: true)
+        try DesktopFixture.write(loader, in: app, at: "MacOS/Stub")
+        try DesktopFixture.write(MachO.image([], exporting: ["_ShowNotes"]), in: app, at: other)
+        #expect(AppRuntimeDetector.DesktopBundle.installed(at: app)?.engine() == nil)
+        try DesktopFixture.write(MachO.image([], exporting: ["_Other"]), in: app, at: other)
+        #expect(AppRuntimeDetector.DesktopBundle.installed(at: app)?.engine()?.runtime == .electron)
+    }
+}
+
 @Test func dynamicEntryRequiresTheHandleOfItsOwnFramework() throws {
     let app = try dynamicBundle()
     defer { try? FileManager.default.removeItem(at: app) }
@@ -288,6 +306,21 @@ private func dynamicBundle() throws -> URL {
     #expect(try version(.page, first: "NoSuchEntry") == "41.4.1")
     try DesktopFixture.write(mac, in: app, at: binary)
     #expect(try version(.intel, first: "NoSuchEntry") == nil)
+    #expect(AppRuntimeDetector.DesktopBundle.installed(at: app)?.engine() == nil)
+}
+
+@Test func weakDesktopImportCannotResolveInAnotherArchitecture() throws {
+    let app = try dynamicBundle()
+    defer { try? FileManager.default.removeItem(at: app) }
+    try DesktopFixture.electron(in: app, stem: "Editor")
+    let binary = "Frameworks/Editor.framework/Editor"
+    let entry = MachO.image([.loadDylib(DesktopFixture.appKit), .loadDylib("@executable_path/../" + binary)],
+                            importing: "_ElectronMain", weakImport: true)
+    try DesktopFixture.write(entry, in: app, at: "MacOS/Stub")
+    let intel: UInt32 = 0x0100_0007
+    let x86 = MachO.image([], cpuType: intel, exporting: ["_ElectronMain"])
+    let arm = MachO.image([], exporting: ["_ShowNotes"])
+    try DesktopFixture.write(MachO.fat([(intel, x86), (0x0100_000c, arm)]), in: app, at: binary)
     #expect(AppRuntimeDetector.DesktopBundle.installed(at: app)?.engine() == nil)
 }
 

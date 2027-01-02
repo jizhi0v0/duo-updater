@@ -124,7 +124,7 @@ public enum MachOImports {
         let runPaths: [String]
         fileprivate let symbols: SymbolTable?
 
-        /// Match only undefined external symbols and keep their library ordinal.
+        /// Match required external symbols and keep their library ordinal.
         /// A matching name in a string, local definition or sibling library is
         /// not an import from the selected framework.
         func imports(
@@ -168,6 +168,8 @@ public enum MachOImports {
                 // nlist_64: n_strx, n_type, n_sect, n_desc, n_value.
                 guard table[offset + 4] == type, (table[offset + 5] == 0) == (type == 1),
                       let index = table.u32(at: offset), index > 0, index < data.count else { continue }
+                // N_WEAK_REF allows a missing import to resolve to null.
+                if type == 1 && table[offset + 6] & 0x40 != 0 { continue }
                 guard let name = data.cString(from: Int(index), upTo: min(data.count, Int(index) + limit)),
                       names.contains(name), Int(index) + name.utf8.count < data.count,
                       data[Int(index) + name.utf8.count] == 0 else { continue }
@@ -580,7 +582,6 @@ extension MachOImports.LoadCommands {
     enum LoaderPath {
         case literal(String)
         case split(directory: String, image: String)
-        case globalArgument
     }
 
     // Use addresses in the image, not offsets in a read window. The call
@@ -594,7 +595,9 @@ extension MachOImports.LoadCommands {
     struct LoaderBinding {
         let path: LoaderPath
         let lookups: [LoaderLookup]
-        var openedBeforeLookup = true
+        // Handles alive at the same initial dlsym share a lookup site.
+        // Never rank calls by where their functions landed in the file.
+        let initialQuery: Int
         var names: Set<String> { Set(lookups.map(\.name)) }
     }
 
@@ -652,15 +655,6 @@ extension MachOImports.LoadCommands {
         // follow its arguments and the resulting handle across chunk seams.
         let count = Int(text.range.size), step = 256 << 10
         var result: [LoaderBinding] = []
-        // Start with one group of opened libraries. An image opened
-        // after a lookup may be confined to its failure path. Keep such
-        // an image for ambiguity checks, never as proof of an entry.
-        var sawLookup = false
-        func record(_ binding: LoaderBinding?) {
-            guard var binding else { return }
-            binding.openedBeforeLookup = !sawLookup
-            result.append(binding)
-        }
         for start in stride(from: 0, to: count, by: step) {
             let upper = min(count, start + step)
             let lower = max(0, start - 256)
@@ -673,21 +667,16 @@ extension MachOImports.LoadCommands {
                 code.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
                     for i in stride(from: range.lowerBound, to: range.upperBound - 3, by: 4) {
                         let word = raw.loadUnaligned(fromByteOffset: i, as: UInt32.self).littleEndian
-                        guard word >> 26 == 0x25 else { continue }
-                        switch window.armCall(word, at: i) {
-                        case .symbol: sawLookup = true
-                        case .open: record(window.armBinding(at: i, path: path, name: name))
-                        default: break
-                        }
+                        guard word >> 26 == 0x25, window.armCall(word, at: i) == .open,
+                              let binding = window.armBinding(at: i, path: path, name: name) else { continue }
+                        result.append(binding)
                     }
                 }
             } else {
                 for i in range where code[i] == 0xe8 {
-                    switch window.intelCall(at: i) {
-                    case .symbol: sawLookup = true
-                    case .open: record(window.intelBinding(at: i, path: path, name: name))
-                    default: break
-                    }
+                    guard window.intelCall(at: i) == .open,
+                          let binding = window.intelBinding(at: i, path: path, name: name) else { continue }
+                    result.append(binding)
                 }
             }
         }
@@ -910,19 +899,9 @@ extension MachOImports.LoadCommands {
                 if let value = copiedString(endingAt: i, stack: offset, path: path) { return .literal(value) }
                 return formattedPath(before: i, stack: offset, path: path)
             }
-            // A libc++ string layout alone says nothing about its contents.
-            // Never substitute a diagnostic from the constant or string pool.
-            if op & 0xffff_ffe0 == 0xaa00_03e0, let previous = code.u32(at: i - 4) {
-                if let call = returning(.realpath, before: i) {
-                    return resolvedPath(at: call, path: path).map(LoaderPath.literal)
-                }
-                // A guarded argument and global handle do not identify a
-                // library. The caller needs separate application evidence.
-                if previous & 0xff00_001f == 0xb400_0000,
-                   let store = code.u32(at: pc + 4), store & 0xffc0_001f == 0xf900_0000,
-                   case .global = slot(for: store, at: pc + 4, frame: nil) { return .globalArgument }
-            }
-            return nil
+            // A returned pointer or a global handle does not identify a path.
+            guard op & 0xffff_ffe0 == 0xaa00_03e0, let call = returning(.realpath, before: i) else { return nil }
+            return resolvedPath(at: call, path: path).map(LoaderPath.literal)
         }
 
         // Normalize SP- and FP-relative accesses to one frame. If the
@@ -1011,7 +990,7 @@ extension MachOImports.LoadCommands {
             // The same destination can be reached by several failed
             // lookups. Keep their conditions separate and cap the total work.
             var found: [LoaderLookup] = [], budget = Self.limit * 2
-            var firstQuery = Int.max
+            var initialQuery: Int?
             var pending = [(pc + 4, [UInt32(0): Value.handle], [Slot: Value](), [Int: Bool]())]
             while var (i, registers, slots, requirements) = pending.popLast() {
                 while i < pc + Self.limit, registers.values.contains(.handle) || slots.values.contains(.handle), let op = code.u32(at: i) {
@@ -1029,7 +1008,7 @@ extension MachOImports.LoadCommands {
                         }
                         registers = registers.filter { (19...28).contains($0.key) }
                         if lookup {
-                            firstQuery = min(firstQuery, i)
+                            if initialQuery == nil { initialQuery = base + i }
                             registers[0] = .lookup(base + i)
                         }
                     } else if op & 0xffc0_03ff == 0xb940_03e1 { // LDR w1, [sp, #offset]
@@ -1065,7 +1044,7 @@ extension MachOImports.LoadCommands {
                             // The early-return shortcut applies only to opening
                             // handles. An unrecognized test after any dlsym,
                             // even on another handle, makes fallthrough unknown.
-                            guard i < firstQuery else { break }
+                            guard initialQuery == nil else { break }
                             guard jump > 4 && i + jump < pc + Self.limit else { continue }
                             // CBNZ/B.NE over an early error return. The test
                             // may be for the second of two required handles.
@@ -1086,7 +1065,8 @@ extension MachOImports.LoadCommands {
                     }
                 }
             }
-            return found.isEmpty ? nil : LoaderBinding(path: source, lookups: found)
+            guard let initialQuery, !found.isEmpty else { return nil }
+            return LoaderBinding(path: source, lookups: found, initialQuery: initialQuery)
         }
 
         func intelCall(at i: Int) -> LoaderCall? {
@@ -1116,7 +1096,7 @@ extension MachOImports.LoadCommands {
             let lea = pc >= 5 && code[pc-5] == 0xbe ? pc - 12 : pc - 7
             guard let address = literal(at: lea, register: 0x3d), let library = path(address) else { return nil }
             var found: [LoaderLookup] = [], budget = Self.limit * 2
-            var firstQuery = Int.max
+            var initialQuery: Int?
             var pending = [(pc + 5, [0: Value.handle], [UInt8: Value](), [Int: Bool]())]
             while var (i, registers, slots, requirements) = pending.popLast() {
                 var api: String?
@@ -1138,7 +1118,7 @@ extension MachOImports.LoadCommands {
                         }
                         registers = registers.filter { [3, 12, 13, 14, 15].contains($0.key) }
                         if lookup {
-                            firstQuery = min(firstQuery, i)
+                            if initialQuery == nil { initialQuery = base + i }
                             registers[0] = .lookup(base + i)
                         }
                         api = nil
@@ -1201,19 +1181,20 @@ extension MachOImports.LoadCommands {
                     else if rex == 0x74 || rex == 0x75 {
                         // Only the recognized TEST/branch pair above can
                         // establish a fallback after a lookup.
-                        guard i < firstQuery else { break }
+                        guard initialQuery == nil else { break }
                         // A short JNE over a return block ending in JMP.
                         let target = i + 2 + Int(Int8(bitPattern: op))
                         if rex == 0x75, target > i + 3, target < code.count, code[target - 2] == 0xeb {
                             i = target
                         } else { i += 2 }
                     }
-                    else if rex == 0x0f, op == 0x84 || op == 0x85, i < firstQuery { i += 6 }
+                    else if rex == 0x0f, op == 0x84 || op == 0x85, initialQuery == nil { i += 6 }
                     else if rex == 0x90 { i += 1 }
                     else { break }
                 }
             }
-            return found.isEmpty ? nil : LoaderBinding(path: .literal(library), lookups: found)
+            guard let initialQuery, !found.isEmpty else { return nil }
+            return LoaderBinding(path: .literal(library), lookups: found, initialQuery: initialQuery)
         }
     }
 }

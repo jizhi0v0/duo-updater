@@ -56,19 +56,34 @@ int ShowNotes(void) { return 27; }
 #endif
 #elif defined(OTHER_PLUGIN)
 int Other(void) { return 27; }
+#elif defined(WEAK_ENTRY)
+extern int ElectronMain(void) __attribute__((weak_import));
+extern int ShowNotes(void);
+int main(void) { return ElectronMain ? ElectronMain() : ShowNotes(); }
 #elif defined(LAZY_OPEN) || defined(UNKNOWN_TEST)
 #define ENGINE_PATH "../Frameworks/Renamed.framework/Renamed"
 #define NOTES_PATH "../Frameworks/libUnrelated.dylib"
-int main(void) {
 #ifdef LAZY_OPEN
-    void *plugin = dlopen(NOTES_PATH, RTLD_LAZY);
-    if (!plugin) return 4;
-    int (*notes)(void) = dlsym(plugin, "ShowNotes");
-    if (notes) return notes();
+#ifdef FRONT_HELPER
+__attribute__((noinline, used))
+#else
+__attribute__((always_inline))
+#endif
+static int openEditor(void) {
     void *engine = dlopen(ENGINE_PATH, RTLD_LAZY);
     if (!engine) return 4;
     int (*entry)(void) = dlsym(engine, "ElectronMain");
-#elif defined(__x86_64__)
+    return entry ? entry() : 6;
+}
+int main(void) {
+    void *plugin = dlopen(NOTES_PATH, RTLD_LAZY);
+    if (!plugin) return 4;
+    int (*notes)(void) = dlsym(plugin, "ShowNotes");
+    return notes ? notes() : openEditor();
+}
+#else
+int main(void) {
+#ifdef __x86_64__
     void *engine = dlopen(ENGINE_PATH, RTLD_LAZY);
     int (*entry)(void) = dlsym(engine, "ShowNotes");
     if (!entry) entry = dlsym(engine, "ElectronMain");
@@ -83,6 +98,7 @@ int main(void) {
 #endif
     return entry ? entry() : 6;
 }
+#endif
 #elif defined(ELECTRON_ONLY)
 __attribute__((used)) static const char ua[] = "ua Electron/41.4.1";
 int ElectronMain(void) { return 38; }
@@ -233,7 +249,9 @@ int main(void) {
 __attribute__((used)) static const char ua[] = "ua Chrome/151.0.9000.12";
 int cef_initialize(void) { return 151; }
 #elif defined(CHROME_ONLY)
+#ifndef TOKENLESS
 __attribute__((used)) static const char ua[] = "ua Chrome/154.0.8500.21";
+#endif
 int ChromeMain(void) { return 154; }
 #elif defined(UNRELATED)
 int ElectronMain(void) { return 0; }

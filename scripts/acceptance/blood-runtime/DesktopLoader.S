@@ -2,8 +2,8 @@
 .text
 .p2align 2
 #ifdef GLOBAL_CEF
-// The SDK host uses the displayed components. The plugin hosts only
-// print them. All three save the handle and query the same four APIs.
+// Every host prints the same components and queries the same four APIs.
+// The SDK pair changes only the literal address passed to dlopen.
 .globl _main
 _main:
     stp x29, x30, [sp, #-32]!
@@ -16,7 +16,16 @@ _main:
     add x0, x0, Limage@PAGEOFF
     bl _puts
     adrp x20, Lsaved@PAGE
-#ifdef CEF_APPLICATION
+#ifdef DIRECT_PATH
+#ifdef PLUGIN_PATH
+    adrp x0, Lplugin@PAGE
+    add x0, x0, Lplugin@PAGEOFF
+#else
+    adrp x0, Lframework@PAGE
+    add x0, x0, Lframework@PAGEOFF
+#endif
+#else
+#if defined(CEF_APPLICATION) && !defined(PLUGIN_PATH)
     adrp x0, Ldirectory@PAGE
     add x0, x0, Ldirectory@PAGEOFF
     adrp x1, Limage@PAGE
@@ -27,6 +36,7 @@ _main:
 #endif
     cbz x0, Lfailed
     mov x19, x0
+#endif
     mov w1, #1
     bl _dlopen
     str x0, [x20, Lsaved@PAGEOFF]
@@ -46,13 +56,13 @@ _main:
     adrp x1, Linit@PAGE
     add x1, x1, Linit@PAGEOFF
     bl _dlsym
-#ifndef CEF_APPLICATION
+    cbnz x0, Lrun
     mov x0, x19
     adrp x1, Lnotes@PAGE
     add x1, x1, Lnotes@PAGEOFF
     bl _dlsym
-#endif
     cbz x0, Lfailed
+Lrun:
     blr x0
     b Ldone
 Lfailed:
@@ -61,7 +71,7 @@ Ldone:
     ldp x19, x20, [sp, #16]
     ldp x29, x30, [sp], #32
     ret
-#ifndef CEF_APPLICATION
+#if !defined(DIRECT_PATH) && (!defined(CEF_APPLICATION) || defined(PLUGIN_PATH))
 LnotesPath:
     adrp x0, Lplugin@PAGE
     add x0, x0, Lplugin@PAGEOFF
@@ -74,10 +84,11 @@ Lsaved: .quad 0
 Ldirectory: .asciz "../Frameworks"
 Limage: .asciz "Chromium Embedded Framework.framework/Chromium Embedded Framework"
 .section __TEXT,__cstring,cstring_literals
-#ifndef CEF_APPLICATION
+#ifdef DIRECT_PATH
+Lframework: .asciz "../Frameworks/Chromium Embedded Framework.framework/Chromium Embedded Framework"
+#endif
 Lplugin: .asciz "../Frameworks/libUnrelated.dylib"
 Lnotes: .asciz "ShowNotes"
-#endif
 Lloop: .asciz "cef_run_message_loop"
 Linit: .asciz "cef_initialize"
 Lexecute: .asciz "cef_execute_process"

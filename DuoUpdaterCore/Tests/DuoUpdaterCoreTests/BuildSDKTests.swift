@@ -24,7 +24,8 @@ struct MachO {
     }
 
     static func image(_ commands: [Command], cpuType: UInt32 = 0x0100_000c,
-                      importing symbol: String? = nil, ordinal: Int? = nil, exporting: [String] = []) -> Data {
+                      importing symbol: String? = nil, ordinal: Int? = nil, weakImport: Bool = false,
+                      exporting: [String] = []) -> Data {
         var body = Data()
         for command in commands {
             switch command {
@@ -56,7 +57,8 @@ struct MachO {
             let offset = UInt32(32 + body.count + 24)
             let strings = Data(("\0" + symbol + "\0").utf8)
             body.le(2, 24, offset, 1, offset + 16, UInt32(strings.count))
-            payload.le(1, UInt32(index) << 24 | 1, 0, 0)
+            let flags: UInt32 = weakImport ? 0x0040 : 0 // N_WEAK_REF in n_desc
+            payload.le(1, UInt32(index) << 24 | flags << 16 | 1, 0, 0)
             payload.append(strings)
         } else if !exporting.isEmpty {
             let offset = UInt32(32 + body.count + 24)
@@ -81,7 +83,7 @@ struct MachO {
     static func loader(
         strings: [String], constants: Data = Data(), lookups: [String]? = nil,
         form: LookupForm = .page, padding: Int = 0, secondStub: UInt32 = 1,
-        opens: [String]? = nil, handle: Int = 0, customDlsym: Bool = false,
+        opens: [String]? = nil, handle: Int = 0, independent: Bool = false, customDlsym: Bool = false,
         fallback: (handle: Int, nearJump: Bool, skipLookup: Bool)? = nil,
         split: SplitPath = .formatted, spillLookup: Bool = false
     ) -> Data {
@@ -151,7 +153,8 @@ struct MachO {
         // LC_SEGMENT_64 with four sections, LC_SYMTAB and LC_DYSYMTAB.
         let segmentSize: UInt32 = 72 + 4 * 80
         let text = UInt32(libraries.count) + segmentSize + 24 + 80
-        let stubs = text + UInt32(nops + openSize + names.count * lookupSize + branch.count + 4)
+        let returns = independent ? paths.count : 1
+        let stubs = text + UInt32(nops + openSize + names.count * lookupSize + branch.count + 4 * returns)
         let count: UInt32 = formatsPath ? 3 : 2
         let pool = stubs + count * 12
         let arrays = pool + UInt32(cstrings.count)
@@ -213,6 +216,15 @@ struct MachO {
                 file.le(0x9400_0000 | ((stub - UInt32(file.count)) >> 2))
             }
         }
+        func query(_ name: String, on selected: Int) {
+            if form == .intel {
+                file.append(contentsOf: selected == 0 ? [0x48, 0x89, 0xdf] : [0x4c, 0x89, 0xe7]) // RBX/R12 to RDI
+            } else {
+                file.le(selected == 0 ? 0xaa13_03e0 : 0xaa14_03e0) // MOV X0, X19/X20
+            }
+            literal(pool + offsets[name]!, argument: 1)
+            call(stubs + 12)
+        }
         for (index, offset) in paths.enumerated() {
             if let offset {
                 literal(pool + offset, argument: 0)
@@ -242,17 +254,16 @@ struct MachO {
                 call(stubs)
                 file.le(0xaa00_03f3 + UInt32(index)) // MOV X19/X20, X0
             }
-        }
-        for (index, name) in names.enumerated() {
-            if index == 1 { file.append(branch) }
-            let selected = index == 1 ? (fallback?.handle ?? handle) : handle
-            if form == .intel {
-                file.append(contentsOf: selected == 0 ? [0x48, 0x89, 0xdf] : [0x4c, 0x89, 0xe7]) // RBX/R12 to RDI
-            } else {
-                file.le(selected == 0 ? 0xaa13_03e0 : 0xaa14_03e0) // MOV X0, X19/X20
+            if independent {
+                query(names[index], on: index)
+                if index + 1 < paths.count { file.le(form == .intel ? 0x9090_90c3 : 0xd65f_03c0) }
             }
-            literal(pool + offsets[name]!, argument: 1)
-            call(stubs + 12)
+        }
+        if !independent {
+            for (index, name) in names.enumerated() {
+                if index == 1 { file.append(branch) }
+                query(name, on: index == 1 ? (fallback?.handle ?? handle) : handle)
+            }
         }
         file.le(form == .intel ? 0x9090_90c3 : 0xd65f_03c0) // RET and padding
         precondition(file.count == stubs)

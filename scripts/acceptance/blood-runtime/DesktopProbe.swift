@@ -168,7 +168,7 @@ enum DesktopProbe {
             checkInstalledLoader(app, launcher, expected, chromiumVersion, electronVersion)
         }
         func checkInstalledLoader(_ app: URL, _ launcher: String, _ expected: AppRuntime?,
-                                  _ chromiumVersion: String = "154.0.8500.21", _ electronVersion: String = "41.4.1") {
+                                  _ chromiumVersion: String? = "154.0.8500.21", _ electronVersion: String = "41.4.1") {
             let installed = scan(app)
             precondition(installed.runtime == expected && installed.linkedFrameworks.contains(.appKit) == (expected != nil), launcher)
             precondition(installed.electronUpdate?.url == outerFeed && installed.myGoUpdate == nil, launcher)
@@ -347,16 +347,19 @@ enum DesktopProbe {
         let unrelated = "Frameworks/libUnrelated.dylib"
         for (prefix, both) in [("", "NotesEntry.dylib"), ("Intel", "IntelNotes.dylib")] {
             try put(notes, plugin, Data(contentsOf: images.appendingPathComponent(both)))
-            let launcher = prefix + "PluginFirst"
-            try entry(notes, launcher)
-            for name in ["ShowNotes", "OtherPlugin", "ShowNotes"] {
-                try put(notes, unrelated, Data(contentsOf: images.appendingPathComponent(prefix + name + ".dylib")))
-                checkInstalledLoader(notes, launcher, name == "ShowNotes" ? .native : .electron)
+            // The same fallback can be inline or in a function before main.
+            let entries = prefix.isEmpty ? ["PluginFirst", "LazyOpen", "FrontHelper"] : ["IntelPluginFirst"]
+            for launcher in entries {
+                try entry(notes, launcher)
+                for name in ["ShowNotes", "OtherPlugin", "ShowNotes"] {
+                    try put(notes, unrelated, Data(contentsOf: images.appendingPathComponent(prefix + name + ".dylib")))
+                    checkInstalledLoader(notes, launcher, name == "ShowNotes" ? .native : .electron)
+                }
             }
-            for weak in ["LazyOpen", "UnknownTest"] {
-                try checkLoader(notes, prefix + weak)
-                try checkLoader(notes, prefix + weak + "Bare", expected: nil)
-            }
+            if !prefix.isEmpty { try checkLoader(notes, "IntelLazyOpen") }
+            try checkLoader(notes, prefix + "LazyOpenBare", expected: nil)
+            try checkLoader(notes, prefix + "UnknownTest")
+            try checkLoader(notes, prefix + "UnknownTestBare", expected: nil)
         }
         print("CASE desktop-plugin-predicate")
 
@@ -370,6 +373,8 @@ enum DesktopProbe {
         try checkLoader(notes, "IntelNotesFirst")
         try put(notes, plugin, Data(contentsOf: images.appendingPathComponent("WithoutNotes.dylib")))
         try checkLoader(notes, "IntelMissingFirst")
+        try put(notes, plugin, Data(contentsOf: images.appendingPathComponent("WeakNotes.dylib")))
+        try checkLoader(notes, "WeakEntry")
         print("CASE desktop-engine-slice")
 
         let split = home.appendingPathComponent("Split.app")
@@ -449,11 +454,33 @@ enum DesktopProbe {
         // argument of dlopen to the displayed framework.
         try checkLoader(split, "GlobalCEF")
         try checkLoader(split, "GlobalCEFBare", expected: nil)
-        try checkLoader(split, "GlobalSDK", expected: .chromium, chromiumVersion: "152.0.7977.65")
+        // With protocols present, an opaque argument still proves neither target.
+        try checkLoader(split, "GlobalOpaquePlugin")
+        try checkLoader(split, "GlobalOpaque")
         print("CASE desktop-global-handle")
+
+        // The same SDK protocols and global lookups accompany both literals.
+        try checkLoader(split, "GlobalPlugin")
+        try checkLoader(split, "GlobalSDK", expected: .chromium, chromiumVersion: "152.0.7977.65")
+        print("CASE desktop-global-target")
 
         let browser = home.appendingPathComponent("Browser.app")
         try install(browser, "ChromeMain", engine: "Browser Framework")
+        try put(browser, "Resources/app-update.yml", feed)
+        // Keep the linked arm64 launcher and both resources fixed.
+        try put(browser, browserImage, Data(contentsOf: images.appendingPathComponent("IntelBrowser.dylib")))
+        checkInstalledLoader(browser, "Intel-only framework", .native)
+        try put(browser, browserImage, Data(contentsOf: images.appendingPathComponent("UniversalBrowser.dylib")))
+        checkInstalledLoader(browser, "Tokenless arm64 slice", .chromium, nil)
+        precondition(RuntimeVersion.read(.chromium, bundleAt: browser, scanningBinaries: false) == nil)
+        print("CASE desktop-linked-slice")
+
+        try put(browser, browserImage, Data(contentsOf: images.appendingPathComponent("VersionedBrowser.dylib")))
+        checkInstalledLoader(browser, "Versioned arm64 slice", .chromium, "152.0.7977.65")
+        precondition(RuntimeVersion.read(.chromium, bundleAt: browser, scanningBinaries: false) == "152.0.7977.65")
+        print("CASE desktop-version-slice")
+        try put(browser, browserImage, Data(contentsOf: images.appendingPathComponent("Browser Framework.dylib")))
+        try fm.removeItem(at: browser.appendingPathComponent("Contents/Resources/app-update.yml"))
         precondition(scan(browser).runtime == .chromium && version(.chromium, browser) == "152.0.7977.65")
         for resource in ["icudtl.dat", "resources.pak"] {
             let own = "Frameworks/Browser Framework.framework/Resources/" + resource

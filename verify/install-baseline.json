@@ -983,12 +983,12 @@
       "sweepsSinceComment" : 0
     },
     "install:github:iebb\/mithka:stable" : {
-      "consecutiveActionable" : 11,
+      "consecutiveActionable" : 12,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "lastSignature" : "identityChanged: Sparkle key none → n2GA",
       "previousSignature" : "identityChanged: Sparkle key none → n2GA",
-      "sweepsSinceComment" : 11
+      "sweepsSinceComment" : 12
     },
     "install:github:imputnet\/helium-macos:stable" : {
       "consecutiveActionable" : 0,
@@ -2529,13 +2529,13 @@
       "sweepsSinceComment" : 0
     },
     "install:sparkle:com.lemonmojo.RoyalTSX.App:stable" : {
-      "consecutiveActionable" : 40,
+      "consecutiveActionable" : 41,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "lastCommentedAt" : "2026-12-22T00:53:08Z",
       "lastSignature" : "install.resolve",
       "previousSignature" : "install.resolve",
-      "sweepsSinceComment" : 26
+      "sweepsSinceComment" : 27
     },
     "install:sparkle:com.lemonmojo.RoyalTSX.App:stable:v26" : {
       "consecutiveActionable" : 0,
@@ -2610,13 +2610,13 @@
       "sweepsSinceComment" : 0
     },
     "install:sparkle:com.macpaw.zh.CleanMyMac4:stable" : {
-      "consecutiveActionable" : 25,
+      "consecutiveActionable" : 26,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "lastCommentedAt" : "2026-12-24T23:10:13Z",
       "lastSignature" : "sparkleArchiveSignatureChanged: the arch",
       "previousSignature" : "sparkleArchiveSignatureChanged: the arch",
-      "sweepsSinceComment" : 19
+      "sweepsSinceComment" : 20
     },
     "install:sparkle:com.macpaw.zh.CleanMyMac4:stable:legacy-no-key" : {
       "consecutiveActionable" : 0,
@@ -2853,13 +2853,13 @@
       "sweepsSinceComment" : 0
     },
     "install:sparkle:com.supercmd.SuperCmd.beta:beta" : {
-      "consecutiveActionable" : 47,
+      "consecutiveActionable" : 48,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "lastCommentedAt" : "2026-12-26T04:21:52Z",
       "lastSignature" : "install.download",
       "previousSignature" : "install.download",
-      "sweepsSinceComment" : 16
+      "sweepsSinceComment" : 17
     },
     "install:sparkle:com.supercmd.SuperCmd:stable" : {
       "consecutiveActionable" : 0,
@@ -3030,12 +3030,12 @@
       "sweepsSinceComment" : 0
     },
     "install:sparkle:com.youdao.YoudaoDict:stable" : {
-      "consecutiveActionable" : 9,
+      "consecutiveActionable" : 10,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "lastSignature" : "install.download",
       "previousSignature" : "install.download",
-      "sweepsSinceComment" : 9
+      "sweepsSinceComment" : 10
     },
     "install:sparkle:com.zenangst.Keyboard-Cowboy:stable" : {
       "consecutiveActionable" : 0,
@@ -3332,12 +3332,12 @@
       "sweepsSinceComment" : 0
     },
     "install:sparkle:run.kuvo.code:stable" : {
-      "consecutiveActionable" : 7,
+      "consecutiveActionable" : 8,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "lastSignature" : "identityChanged: architectures arm64+x86",
       "previousSignature" : "identityChanged: architectures arm64+x86",
-      "sweepsSinceComment" : 7
+      "sweepsSinceComment" : 8
     },
     "install:sparkle:sb.moe.tamio:stable" : {
       "consecutiveActionable" : 0,
@@ -4650,13 +4650,13 @@
       "sweepsSinceComment" : 0
     },
     "install:vendor:com.youqu.todesk.mac:stable" : {
-      "consecutiveActionable" : 47,
+      "consecutiveActionable" : 48,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "lastCommentedAt" : "2026-12-17T13:06:33Z",
       "lastSignature" : "install.content",
       "previousSignature" : "install.content",
-      "sweepsSinceComment" : 12
+      "sweepsSinceComment" : 13
     },
     "install:vendor:com.yuque.app:stable" : {
       "consecutiveActionable" : 0,
@@ -5118,5 +5118,5 @@
     }
   },
   "schemaVersion" : 1,
-  "updatedAt" : "2027-01-01T23:12:20Z"
+  "updatedAt" : "2027-01-02T03:49:06Z"
 }

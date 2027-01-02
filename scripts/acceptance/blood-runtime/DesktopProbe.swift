@@ -156,6 +156,28 @@ enum DesktopProbe {
         }
         print("CASE desktop-dynamic-ownership")
 
+        let domain = "com.duoupdater.acceptance.loaders." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: domain)!
+        defer { defaults.removePersistentDomain(forName: domain) }
+        defaults.register(defaults: [UpdateSettings.testFlightDetectionKey: "off"])
+        let model = AppListModel(prefs: Preferences(defaults: defaults))
+        let feed = Data(("provider: generic\nurl: " + outerFeed).utf8)
+        func checkLoader(_ app: URL, _ launcher: String, electron: Bool = false) throws {
+            try entry(app, launcher)
+            let expected: AppRuntime = electron ? .electron : .native
+            let installed = scan(app)
+            precondition(installed.runtime == expected && installed.linkedFrameworks.contains(.appKit), launcher)
+            precondition(installed.electronUpdate?.url == outerFeed && installed.myGoUpdate == nil, launcher)
+            precondition(AppFacet.runtime(installed.runtime).title == (electron ? "Electron" : String(localized: "Native")), launcher)
+            let row = UpdateResult(app: installed, remote: nil, status: .upToDate)
+            for runtime in [AppRuntime.native, .electron, .chromium] {
+                let ids = model.matchingApps([row], using: [.runtime(runtime)]).map(\.id)
+                precondition(ids == (runtime == expected ? [app.path] : []), launcher)
+            }
+            precondition(version(.electron, app) == (electron ? "41.4.1" : nil), launcher)
+            precondition(version(.chromium, app) == nil, launcher)
+        }
+
         let noisyChrome = home.appendingPathComponent("NoisyChrome.app")
         try install(noisyChrome, "ChromeMain", engine: "Browser Framework")
         try entry(noisyChrome, "NoisyChrome")
@@ -180,6 +202,18 @@ enum DesktopProbe {
         precondition(version(.electron, noisyChrome) == nil)
         print("CASE desktop-linked-precedence")
 
+        let plugin = "Frameworks/Renamed.framework/Renamed"
+        let definingPlugin = try Data(contentsOf: images.appendingPathComponent("NotesEntry.dylib"))
+        try put(noisyChrome, plugin, definingPlugin)
+        try put(noisyChrome, "Resources/app-update.yml", feed)
+        try checkLoader(noisyChrome, "TwoEngines")
+        try entry(noisyChrome, "LinkedChrome")
+        engine(noisyChrome, .chromium, "152.0.7977.65")
+        try checkLoader(noisyChrome, "TwoEngines")
+        try fm.removeItem(at: noisyChrome.appendingPathComponent("Contents/Frameworks/Renamed.framework"))
+        try fm.removeItem(at: noisyChrome.appendingPathComponent("Contents/Resources/app-update.yml"))
+        print("CASE desktop-linked-dynamic-conflict")
+
         try entry(noisyChrome, "DualLookup")
         engine(noisyChrome, .electron, nil)
         precondition(version(.chromium, noisyChrome) == nil)
@@ -201,7 +235,6 @@ enum DesktopProbe {
         engine(notes, .electron, "41.4.1")
         print("CASE desktop-dynamic-definition")
 
-        let plugin = "Frameworks/Renamed.framework/Renamed"
         try entry(notes, "NotesElectron")
         try put(notes, "Frameworks/libUnrelated.dylib", Data(contentsOf: images.appendingPathComponent("libUnrelated.dylib")))
         try put(notes, plugin, Data(contentsOf: images.appendingPathComponent("NotesImport.dylib")))
@@ -209,6 +242,29 @@ enum DesktopProbe {
         try put(notes, plugin, Data(contentsOf: images.appendingPathComponent("NotesEntry.dylib")))
         engine(notes, .electron, "41.4.1")
         print("CASE desktop-dynamic-import")
+
+        // Both libraries and the valid JS application stay fixed. The two
+        // launchers exchange only the handles passed to the same lookups.
+        try put(notes, "Frameworks/libUnrelated.dylib", Data(contentsOf: images.appendingPathComponent("ShowNotes.dylib")))
+        try put(notes, "Resources/app-update.yml", feed)
+        try checkLoader(notes, "OtherHandle")
+        try checkLoader(notes, "NamedHandle", electron: true)
+        try checkLoader(notes, "OtherHandle")
+        try checkLoader(notes, "DebugOtherHandle")
+        try checkLoader(notes, "DebugNamedHandle", electron: true)
+        print("CASE desktop-lookup-handle")
+        try checkLoader(notes, "SystemOnly")
+        try checkLoader(notes, "NotesElectron", electron: true)
+        try checkLoader(notes, "CopiedSystem")
+        try checkLoader(notes, "CopiedPlugin", electron: true)
+        print("CASE desktop-system-only")
+        try put(notes, "Frameworks/libCommands.dylib", Data(contentsOf: images.appendingPathComponent("libCommands.dylib")))
+        try checkLoader(notes, "LocalSymbols")
+        try checkLoader(notes, "NotesElectron", electron: true)
+        try fm.removeItem(at: notes.appendingPathComponent("Contents/Frameworks/libCommands.dylib"))
+        try fm.removeItem(at: notes.appendingPathComponent("Contents/Resources/app-update.yml"))
+        try put(notes, "Frameworks/libUnrelated.dylib", Data(contentsOf: images.appendingPathComponent("libUnrelated.dylib")))
+        print("CASE desktop-loader-import-owner")
 
         // Same defining plugin, but this launcher only looks up ShowNotes.
         try entry(notes, "Notes")
@@ -233,6 +289,10 @@ enum DesktopProbe {
         engine(notes, .electron, nil)
         try entry(notes, "IntelElectron")
         engine(notes, .electron, "41.4.1")
+        try put(notes, "Frameworks/libUnrelated.dylib", Data(contentsOf: images.appendingPathComponent("IntelShowNotes.dylib")))
+        try put(notes, "Resources/app-update.yml", feed)
+        try checkLoader(notes, "IntelOtherHandle")
+        try checkLoader(notes, "IntelNamedHandle", electron: true)
         print("CASE desktop-intel-lookup")
 
         let split = home.appendingPathComponent("Split.app")
@@ -257,6 +317,11 @@ enum DesktopProbe {
         engine(split, .chromium, nil)
         precondition(version(.electron, split) == nil)
         print("CASE desktop-cef-prefixed-root")
+
+        try put(split, "Resources/app-update.yml", feed)
+        try checkLoader(split, "Printable")
+        try fm.removeItem(at: split.appendingPathComponent("Contents/Resources/app-update.yml"))
+        print("CASE desktop-cef-printable-root")
 
         let primaryCEF = "Frameworks/\(cef).framework/\(cef)"
         try put(split, primaryCEF, Data(contentsOf: images.appendingPathComponent("PartialCef.dylib")))

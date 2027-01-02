@@ -90,9 +90,63 @@ intel=(clang -O2 -arch x86_64 -mmacosx-version-min=15.0 "$desktop")
     -install_name "@rpath/Chromium Embedded Framework.framework/Chromium Embedded Framework" \
     "$desktop" -o "$stage/desktop/ChromeOnly.dylib"
 "${launcher[@]}" -DCefSplit -DAMBIGUOUS_CEF -o "$stage/desktop/AmbiguousCef"
-"${compiler[@]}" -dynamiclib -DENGINE '-DVERSION="41.4.1"' '-DCHROME_VERSION="153.0.8000.10"' \
+"${compiler[@]}" -dynamiclib -DENGINE -DCEF_RESULT=153 '-DVERSION="41.4.1"' '-DCHROME_VERSION="153.0.8000.10"' \
     -install_name "@rpath/Chromium Embedded Framework.framework/Chromium Embedded Framework" \
     "$desktop" -o "$stage/desktop/PrivateCef.dylib"
+"${compiler[@]}" -dynamiclib -DNOTES_PLUGIN -install_name @rpath/libUnrelated.dylib \
+    "$desktop" -o "$stage/desktop/ShowNotes.dylib"
+"${compiler[@]}" -dynamiclib -DCOMMANDS -install_name @rpath/libCommands.dylib \
+    "$desktop" -o "$stage/desktop/libCommands.dylib"
+"${launcher[@]}" -DHANDLE_PAIR -o "$stage/desktop/OtherHandle"
+"${launcher[@]}" -DHANDLE_PAIR -DNAMED_HANDLE -o "$stage/desktop/NamedHandle"
+# Include stack spills and the Intel two-handle null check.
+for variant in OtherHandle NamedHandle; do
+    options=(-DHANDLE_PAIR)
+    if [[ $variant == NamedHandle ]]; then options+=(-DNAMED_HANDLE); fi
+    "${launcher[@]}" -O0 "${options[@]}" -o "$stage/desktop/Debug$variant"
+    "${intel[@]}" -Wl,-needed_framework,AppKit "${options[@]}" -o "$stage/desktop/Intel$variant"
+done
+"${intel[@]}" -dynamiclib -DNOTES_PLUGIN -install_name @rpath/libUnrelated.dylib \
+    -o "$stage/desktop/IntelShowNotes.dylib"
+"${launcher[@]}" -DCOPIED_PATH -o "$stage/desktop/CopiedSystem"
+"${launcher[@]}" -DCOPIED_PATH -DACTIVE_PLUGIN -o "$stage/desktop/CopiedPlugin"
+"${launcher[@]}" -DSYSTEM_ONLY -o "$stage/desktop/SystemOnly"
+"${launcher[@]}" -DLOCAL_SYMBOLS "$standard" "$stage/desktop/libCommands.dylib" -o "$stage/desktop/LocalSymbols"
+"${launcher[@]}" -DTWO_ENGINES "$standard" "$stage/desktop/Browser Framework.dylib" -o "$stage/desktop/TwoEngines"
+"${launcher[@]}" -DCefSplit -DPRIVATE_CEF -DPREFIXED_ROOT -DUNUSED_ROOT -DPRINTABLE -o "$stage/desktop/Printable"
+
+# Run the freshly compiled controls before packaging them for read-only scans.
+(
+    cd "$stage/desktop"
+    nm -m LocalSymbols | grep -E '_dlsym .*from libCommands' >/dev/null
+    mkdir -p ../controls/MacOS ../controls/Frameworks/Renamed.framework
+    cp NotesEntry.dylib ../controls/Frameworks/Renamed.framework/Renamed
+    cp ShowNotes.dylib ../controls/Frameworks/libUnrelated.dylib
+    cp libCommands.dylib ../controls/Frameworks/
+    browser="Browser Framework"
+    cef="Chromium Embedded Framework"
+    mkdir -p "../controls/Frameworks/$browser.framework" "../controls/Frameworks/$cef.framework" \
+        "../controls/PrivateFrameworks/$cef.framework"
+    cp "$browser.dylib" "../controls/Frameworks/$browser.framework/$browser"
+    cp "$cef.dylib" "../controls/Frameworks/$cef.framework/$cef"
+    cp PrivateCef.dylib "../controls/PrivateFrameworks/$cef.framework/$cef"
+    cp CopiedSystem CopiedPlugin ../controls/MacOS/
+    cp OtherHandle NamedHandle DebugOtherHandle DebugNamedHandle SystemOnly LocalSymbols TwoEngines Printable ChromeFallback ../controls/MacOS/
+    cd ../controls/MacOS
+    test "$(./OtherHandle)" = "executed 27"
+    test "$(./NamedHandle)" = "executed 38"
+    test "$(./DebugOtherHandle)" = "executed 27"
+    test "$(./DebugNamedHandle)" = "executed 38"
+    test "$(./CopiedSystem | tail -1)" = "executed 0"
+    test "$(./CopiedPlugin | tail -1)" = "executed 38"
+    test "$(./SystemOnly | tail -1)" = "lookup=0"
+    test "$(./LocalSymbols)" = "lookup=0"
+    test "$(./TwoEngines)" = "entries=2,1,38"
+    test "$(./Printable)" = "executed 153"
+    test "$(./ChromeFallback)" = "executed 152"
+    cp ../../desktop/ChromeOnly.dylib "../Frameworks/$cef.framework/$cef"
+    test "$(./ChromeFallback)" = "executed 154"
+)
 /usr/bin/tar -czf "$stage/Fixtures/desktop.tgz" -C "$stage/desktop" .
 
 cat > "$stage/project.yml" <<'YAML'

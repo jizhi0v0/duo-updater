@@ -49,9 +49,10 @@ extension AppRuntimeDetector {
 
             var loader: [Int: MachOImports.LoadCommands.LoaderCall] = [:]
             let imports = header.imports(at: executable, matching: [
-                "_ElectronMain", "_ChromeMain", "_cef_initialize", "_dlopen", "_dlsym",
+                "_ElectronMain", "_ChromeMain", "_cef_initialize", "_dlopen", "_dlsym", "_realpath", "_realpath$DARWIN_EXTSN",
             ]) { name, index in
                 if name == "_dlsym" { loader[index] = .symbol }
+                if name == "_realpath" || name == "_realpath$DARWIN_EXTSN" { loader[index] = .realpath }
                 if name == "_dlopen" { loader[index] = .open }
             }
             var entries: [URL: Set<String>] = [:]
@@ -64,7 +65,13 @@ extension AppRuntimeDetector {
                 }
             }
             let linked = Set(entries.keys)
-            if imports["_dlopen"] != nil, imports["_dlsym"] != nil,
+            // A private library may provide same-named compatibility functions.
+            let system: Set<String> = ["/usr/lib/libSystem.B.dylib", "/usr/lib/libSystem.dylib", "/usr/lib/system/libdyld.dylib"]
+            if ["_realpath", "_realpath$DARWIN_EXTSN"].contains(where: { imports[$0]?.isSubset(of: system) == false }) {
+                loader = loader.filter { $0.value != .realpath }
+            }
+            if imports["_dlopen"]?.isSubset(of: system) == true,
+               imports["_dlsym"]?.isSubset(of: system) == true,
                let strings = AppRuntimeDetector.cstrings(at: executable, commands: header) {
                 // A literal cannot change an ordinal binding on that image.
                 // A different qualifying image still makes ownership ambiguous.
@@ -172,97 +179,111 @@ extension AppRuntimeDetector {
             guard names.contains("ElectronMain") || names.contains("ChromeMain") || cefAPI.isSubset(of: names)
             else { return [] }
             let constants = AppRuntimeDetector.constants(at: executable)
-            guard let arguments = header.loaderArguments(
+            guard let bindings = header.loaderBindings(
                 at: executable, imports: loader, strings: strings, constants: constants, matching: names
             ) else { return [] }
-            let electron = arguments.names.contains("ElectronMain")
-            let chrome = arguments.names.contains("ChromeMain")
-            let cef = cefAPI.isSubset(of: arguments.names)
-            guard electron || chrome || cef else { return [] }
-            let directories = ["Frameworks", "PrivateFrameworks"]
-            var targets: [(URL, String)] = []
-            let marker = Data(".framework/".utf8)
-            func collect(_ data: Data, staticArrays: Bool) {
-                // CefScopedLibraryLoader constructs its path from two arrays.
-                // Pair the image with a unique directory in the same section.
-                // An unrelated string literal in another section cannot redirect
-                // it, even when the intended framework is missing or external.
-                func rootArray(_ name: String) -> Bool {
-                    let bytes = Data(("../" + name + "\0").utf8)
+            return bindings.flatMap { targets(for: $0) }
+
+            func targets(for binding: MachOImports.LoadCommands.LoaderBinding) -> [(URL, String)] {
+                let electron = binding.names.contains("ElectronMain")
+                let chrome = binding.names.contains("ChromeMain")
+                let cef = cefAPI.isSubset(of: binding.names)
+                guard electron || chrome || cef else { return [] }
+                let directories = ["Frameworks", "PrivateFrameworks"]
+                var targets: [(URL, String)] = []
+                let marker = Data(".framework/".utf8)
+                func collect(_ data: Data, staticArrays: Bool) {
+                    // CefScopedLibraryLoader constructs its path from two arrays.
+                    // Pair the image with a unique directory in the same section.
+                    // An unrelated string literal in another section cannot redirect
+                    // it, even when the intended framework is missing or external.
+                    func rootArray(_ name: String) -> Bool {
+                        let bytes = Data(("../" + name + "\0").utf8)
+                        var cursor = data.startIndex
+                        while let match = data.range(of: bytes, in: cursor..<data.endIndex) {
+                            if match.lowerBound == data.startIndex { return true }
+                            let previous = data[match.lowerBound - 1]
+                            if previous == 0 || (staticArrays && !(32...126).contains(previous)) { return true }
+                            cursor = match.upperBound
+                        }
+                        return false
+                    }
+                    // A packed array may follow even a printable byte. A second
+                    // possible root vetoes a guess, but a suffix alone is no proof.
+                    let splitRoots = cef ? directories.filter { directory in
+                        rootArray(directory) || (staticArrays && data.range(of: Data(("../" + directory + "\0").utf8)) != nil)
+                    } : []
+                    // Read the version from the loader path itself, never by listing
+                    // Versions or guessing what Current points to.
                     var cursor = data.startIndex
-                    while let match = data.range(of: bytes, in: cursor..<data.endIndex) {
-                        if match.lowerBound == data.startIndex { return true }
-                        let previous = data[match.lowerBound - 1]
-                        if previous == 0 || (staticArrays && !(32...126).contains(previous)) { return true }
+                    while let match = data.range(of: marker, in: cursor..<data.endIndex) {
                         cursor = match.upperBound
-                    }
-                    return false
-                }
-                let splitRoots = cef ? directories.filter(rootArray) : []
-                // Read the version from the loader path itself, never by listing
-                // Versions or guessing what Current points to.
-                var cursor = data.startIndex
-                while let match = data.range(of: marker, in: cursor..<data.endIndex) {
-                    cursor = match.upperBound
-                    let tail = data[cursor...].prefix(Int(PATH_MAX))
-                    guard let end = tail.firstIndex(of: 0),
-                          let suffix = String(data: tail[..<end], encoding: .utf8) else { continue }
-                    let parts = suffix.split(separator: "/", omittingEmptySubsequences: false)
-                    guard parts.count == 1 || (parts.count == 3 && parts[0] == "Versions"),
-                          parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }),
-                          let stem = parts.last else { continue }
-                    let before = data[..<match.lowerBound]
-                    func starts(_ prefix: String) -> Bool {
-                        let bytes = (prefix + String(stem)).utf8
-                        guard before.suffix(bytes.count).elementsEqual(bytes) else { return false }
-                        // __cstring literals start at a string boundary. __const
-                        // arrays may follow binary data, but don't take a suffix
-                        // of another directory's path for the CEF split form.
-                        guard let previous = before.dropLast(bytes.count).last else { return true }
-                        return previous == 0 || (staticArrays && !(32...126).contains(previous))
-                    }
-                    let isCEF = cef && stem == "Chromium Embedded Framework"
-                    let relative = "\(stem).framework/\(suffix)"
-                    func record(_ target: URL) {
-                        if isCEF {
-                            for api in cefAPI { targets.append((target, api)) }
+                        let tail = data[cursor...].prefix(Int(PATH_MAX))
+                        guard let end = tail.firstIndex(of: 0),
+                              let suffix = String(data: tail[..<end], encoding: .utf8) else { continue }
+                        let parts = suffix.split(separator: "/", omittingEmptySubsequences: false)
+                        guard parts.count == 1 || (parts.count == 3 && parts[0] == "Versions"),
+                              parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }),
+                              let stem = parts.last else { continue }
+                        let before = data[..<match.lowerBound]
+                        func starts(_ prefix: String) -> Bool {
+                            let bytes = (prefix + String(stem)).utf8
+                            guard before.suffix(bytes.count).elementsEqual(bytes) else { return false }
+                            // __cstring literals start at a string boundary. __const
+                            // arrays may follow binary data, but don't take a suffix
+                            // of another directory's path for the CEF split form.
+                            guard let previous = before.dropLast(bytes.count).last else { return true }
+                            return previous == 0 || (staticArrays && !(32...126).contains(previous))
                         }
-                        if electron { targets.append((target, "ElectronMain")) }
-                        if chrome { targets.append((target, "ChromeMain")) }
-                    }
-                    if starts("@rpath/"), let target = linkedImage("@rpath/" + relative, runPaths: runPaths) {
-                        record(target)
-                    } else if starts("") {
-                        if isCEF {
-                            guard splitRoots.count == 1, let root = splitRoots.first else { continue }
-                            record(contents.appendingPathComponent(root + "/" + relative))
-                        } else if electron && !staticArrays {
-                            targets.append((contents.appendingPathComponent("Frameworks/" + relative), "ElectronMain"))
+                        let isCEF = cef && stem == "Chromium Embedded Framework"
+                        let relative = "\(stem).framework/\(suffix)"
+                        func record(_ target: URL) {
+                            if isCEF {
+                                for api in cefAPI { targets.append((target, api)) }
+                            }
+                            if electron { targets.append((target, "ElectronMain")) }
+                            if chrome { targets.append((target, "ChromeMain")) }
                         }
-                    } else {
-                        for directory in directories {
-                            let path = "../\(directory)/"
-                            if starts(path) || starts("Contents/\(directory)/")
-                                || starts("@loader_path/" + path) || starts("@executable_path/" + path) {
-                                record(contents.appendingPathComponent("\(directory)/\(relative)"))
+                        if starts("@rpath/"), let target = linkedImage("@rpath/" + relative, runPaths: runPaths) {
+                            record(target)
+                        } else if starts("") {
+                            if isCEF {
+                                guard splitRoots.count == 1, let root = splitRoots.first, rootArray(root) else { continue }
+                                record(contents.appendingPathComponent(root + "/" + relative))
+                            } else if electron && !staticArrays {
+                                targets.append((contents.appendingPathComponent("Frameworks/" + relative), "ElectronMain"))
+                            }
+                        } else {
+                            for directory in directories {
+                                let path = "../\(directory)/"
+                                if starts(path) || starts("Contents/\(directory)/")
+                                    || starts("@loader_path/" + path) || starts("@executable_path/" + path) {
+                                    record(contents.appendingPathComponent("\(directory)/\(relative)"))
+                                }
                             }
                         }
                     }
                 }
+                // A literal always wins for this particular handle, including
+                // an unrelated or system library. Only the observed computed
+                // forms can fall back to a unique framework in the launcher.
+                switch binding.path {
+                case .literal(let path):
+                    collect(Data((path + "\0").utf8), staticArrays: false)
+                case .cppString:
+                    collect(strings, staticArrays: false)
+                    if let constants { collect(constants, staticArrays: true) }
+                case .resolved:
+                    // The executable's immutable path array is distinct from
+                    // diagnostic strings passed to logging functions.
+                    if let constants { collect(constants, staticArrays: true) }
+                case .forwarded:
+                    guard cef, let constants else { return [] }
+                    collect(constants, staticArrays: true)
+                }
+                let images = Set(targets.map { $0.0.resolvingSymlinksInPath().path })
+                return images.count == 1 ? targets : []
             }
-            // If the launcher supplies a literal path, do not let a second
-            // path printed in a diagnostic redirect the lookup. A launcher
-            // constructing the path at runtime must identify a single image.
-            // A computed framework path can coexist with unrelated system loads.
-            let paths = arguments.paths.filter { !$0.hasPrefix("/System/Library/") && !$0.hasPrefix("/usr/lib/") }
-            if paths.isEmpty {
-                collect(strings, staticArrays: false)
-                if let constants { collect(constants, staticArrays: true) }
-            } else {
-                for path in paths { collect(Data((path + "\0").utf8), staticArrays: false) }
-            }
-            let images = Set(targets.map { $0.0.resolvingSymlinksInPath().path })
-            return images.count == 1 ? targets : []
         }
 
         private var ownsEntry: Bool {

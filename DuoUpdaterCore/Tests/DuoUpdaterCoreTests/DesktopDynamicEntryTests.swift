@@ -59,6 +59,32 @@ private func dynamicBundle() throws -> URL {
     #expect(try runtime([]) == nil)
 }
 
+@Test func dynamicEntryRequiresTheHandleOfItsOwnFramework() throws {
+    let app = try dynamicBundle()
+    defer { try? FileManager.default.removeItem(at: app) }
+    try DesktopFixture.electron(in: app, stem: "Editor")
+    let framework = "../Frameworks/Editor.framework/Editor"
+    let other = "../Frameworks/Other.dylib"
+    let system = "/usr/lib/libSystem.B.dylib"
+    try DesktopFixture.write(MachO.image([], exporting: ["_ShowNotes"]), in: app, at: "Frameworks/Other.dylib")
+    let strings = ["ElectronMain", framework, other, system]
+    for form in [MachO.LookupForm.page, .relative, .intel] {
+        func runtime(_ opens: [String], handle: Int = 0, customDlsym: Bool = false) throws -> AppRuntime? {
+            let loader = MachO.loader(strings: strings, form: form, opens: opens, handle: handle, customDlsym: customDlsym)
+            try DesktopFixture.write(loader, in: app, at: "MacOS/Stub")
+            return AppRuntimeDetector.DesktopBundle.installed(at: app)?.engine()?.runtime
+        }
+        #expect(try runtime([]) == nil)
+        #expect(try runtime([framework]) == .electron)
+        #expect(try runtime([framework], customDlsym: true) == nil)
+        #expect(try runtime([system]) == nil)
+        #expect(try runtime([framework, other], handle: 0) == .electron)
+        #expect(try runtime([framework, other], handle: 1) == nil)
+        #expect(try runtime([other, framework], handle: 0) == nil)
+        #expect(try runtime([other, framework], handle: 1) == .electron)
+    }
+}
+
 @Test func dynamicLookupsBindToTheirStubAcrossReadBoundaries() throws {
     let app = try dynamicBundle()
     defer { try? FileManager.default.removeItem(at: app) }
@@ -127,6 +153,9 @@ private func dynamicBundle() throws -> URL {
     let prefix = Data([0xf7])
     #expect(try selected(["../PrivateFrameworks"], noise: "", prefix: prefix) == "PrivateFrameworks")
     #expect(try selected(["../PrivateFrameworks", "../Frameworks"], noise: "", prefix: prefix) == nil)
+    // A printable byte may be either data before an array or part of a
+    // longer path. The second root alone cannot decide ownership.
+    #expect(try selected(["../PrivateFrameworks", "../Frameworks"], noise: "", prefix: Data([0x41])) == nil)
     let other = app.appendingPathComponent("Contents/MacOS/Other.app/Contents/Frameworks")
     try fm.createDirectory(at: other.deletingLastPathComponent(), withIntermediateDirectories: true)
     try fm.moveItem(at: alternate, to: other)

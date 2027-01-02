@@ -527,19 +527,20 @@ private extension Data {
 }
 
 extension MachOImports.LoadCommands {
-    enum LoaderCall { case open, symbol }
+    enum LoaderCall { case open, symbol, realpath }
 
-    struct LoaderArguments {
-        var names = Set<String>()
-        var paths = Set<String>()
+    enum LoaderPath { case literal(String), cppString, resolved, forwarded }
+
+    struct LoaderBinding {
+        let path: LoaderPath
+        let names: Set<String>
     }
 
-    /// For direct calls to the loader stubs, read the literal passed as the
-    /// first argument of dlopen or the second argument of dlsym. Diagnostics
-    /// can contain exactly the same strings without using them as arguments.
-    func loaderArguments(
+    /// Attach each lookup to the open that returned its handle. A printed
+    /// path or API name is not evidence that a launcher used either one.
+    func loaderBindings(
         at url: URL, imports: [Int: LoaderCall], strings: Data, constants: Data?, matching names: Set<String>
-    ) -> LoaderArguments? {
+    ) -> [LoaderBinding]? {
         guard !imports.isEmpty, let file = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? file.close() }
         guard let symbols, let indirect = symbols.indirect,
@@ -566,95 +567,354 @@ extension MachOImports.LoadCommands {
                 calls[Int(stubs.address) + i / 4 * Int(symbols.stubSize)] = call
             }
         }
-        guard !calls.isEmpty else { return nil }
+        guard calls.values.contains(.open), calls.values.contains(.symbol) else { return nil }
         let arrays = section("__TEXT", "__const")
-        var result = LoaderArguments()
-        func record(_ call: LoaderCall, _ address: Int) {
-            func literal(_ section: MachOImports.Section, _ data: Data, limit: Int) -> String? {
-                guard address >= 0, UInt64(address) >= section.address else { return nil }
-                let i = address - Int(section.address)
-                guard i < data.count, let end = data[i..<min(i + limit, data.count)].firstIndex(of: 0), end > i else {
-                    return nil
-                }
-                return String(data: data[i..<end], encoding: .utf8)
+        func literal(_ address: Int, _ section: MachOImports.Section, _ data: Data, limit: Int) -> String? {
+            guard address >= 0, UInt64(address) >= section.address else { return nil }
+            let i = address - Int(section.address)
+            guard i < data.count, let end = data[i..<min(i + limit, data.count)].firstIndex(of: 0), end > i else {
+                return nil
             }
-            switch call {
-            case .symbol:
-                if let name = literal(pool, strings, limit: 64), names.contains(name) { result.names.insert(name) }
-            case .open:
-                var path = literal(pool, strings, limit: Int(PATH_MAX))
-                if path == nil, let arrays, let constants { path = literal(arrays, constants, limit: Int(PATH_MAX)) }
-                if let path { result.paths.insert(path) }
-            }
+            return String(data: data[i..<end], encoding: .utf8)
+        }
+        func path(_ address: Int) -> String? {
+            if let value = literal(address, pool, strings, limit: Int(PATH_MAX)) { return value }
+            guard let arrays, let constants else { return nil }
+            return literal(address, arrays, constants, limit: Int(PATH_MAX))
+        }
+        func name(_ address: Int) -> String? {
+            guard let value = literal(address, pool, strings, limit: 64), names.contains(value) else { return nil }
+            return value
         }
 
-        // Read a bounded window at a time. Retain the preceding five ARM
-        // instructions or the remainder of an x86 LEA/MOV/CALL across a seam.
-        let count = Int(text.range.size)
-        let step = 256 << 10
+        // Each open is visited once. Include enough bytes on either side to
+        // follow its arguments and the resulting handle across chunk seams.
+        let count = Int(text.range.size), step = 256 << 10
+        var result: [LoaderBinding] = []
         for start in stride(from: 0, to: count, by: step) {
             let upper = min(count, start + step)
-            let lower = cpu == 0x0100_000c ? max(0, start - 20) : start
-            let size = min(count, upper + (cpu == 0x0100_0007 ? 16 : 0)) - lower
+            let lower = max(0, start - 128)
+            let size = min(count, upper + LoaderWindow.limit + 32) - lower
             guard let code = MachOImports.read(file, at: text.range.offset + UInt64(lower), count: size),
                   code.count == size else { return nil }
-            let base = Int(text.address) + lower
+            let window = LoaderWindow(code: code, base: Int(text.address) + lower, calls: calls)
+            let range = (start - lower)..<(upper - lower)
             if cpu == 0x0100_000c {
                 code.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
-                    for i in stride(from: max(4, start - lower), to: upper - lower - 3, by: 4) {
-                        let bl = raw.loadUnaligned(fromByteOffset: i, as: UInt32.self).littleEndian
-                        guard bl >> 26 == 0x25,
-                              let call = calls[base + i + Int(Int32(bitPattern: bl << 6) >> 4)] else { continue }
-                        // Follow the argument through register copies and linker NOPs.
-                        // Accept ADR, or ADRP/ADD loading a C-string address.
-                        var reg: UInt32 = call == .open ? 0 : 1
-                        for j in stride(from: i - 4, through: max(i - 16, 0), by: -4) {
-                            guard let op = code.u32(at: j) else { break }
-                            if op == 0xd503_201f { continue }
-                            // MOVZ often sets the other argument (dlopen flags).
-                            if op & 0x7f80_0000 == 0x5280_0000, op & 31 != reg { continue }
-                            if op & 0xffe0_ffe0 == 0xaa00_03e0 {
-                                if op & 31 == reg { reg = op >> 16 & 31 }
-                                continue
-                            }
-                            guard op & 31 == reg, reg != 31 else { break }
-                            func distance(_ insn: UInt32) -> Int {
-                                (Int(Int32(bitPattern: insn << 8) >> 13) << 2) | Int(insn >> 29 & 3)
-                            }
-                            if op & 0x9f00_0000 == 0x1000_0000 {
-                                record(call, base + j + distance(op))
-                            } else if op & 0xffc0_0000 == 0x9100_0000,
-                                      let page = code.u32(at: j - 4), page & 0x9f00_0000 == 0x9000_0000,
-                                      page & 31 == op >> 5 & 31, page & 31 != 31 {
-                                record(call, ((base + j - 4) & ~4095) + distance(page) * 4096 + Int(op >> 10 & 4095))
-                            }
-                            break
-                        }
+                    for i in stride(from: range.lowerBound, to: range.upperBound - 3, by: 4) {
+                        let word = raw.loadUnaligned(fromByteOffset: i, as: UInt32.self).littleEndian
+                        guard word >> 26 == 0x25, window.armCall(word, at: i) == .open,
+                              let binding = window.armBinding(at: i, path: path, name: name) else { continue }
+                        result.append(binding)
                     }
                 }
             } else {
-                // RIP-relative LEA into RDI or RSI, optional flag/handle setup,
-                // then a relative CALL to the corresponding stub.
-                let end = min(upper - lower, code.count - 11)
-                for i in 0..<max(0, end) where code[i] == 0x48 {
-                    guard code[i + 1] == 0x8d, let disp = code.u32(at: i + 3) else { continue }
-                    let call: LoaderCall
-                    var j = i + 7
-                    switch code[i + 2] {
-                    case 0x35:
-                        call = .symbol
-                        if code[j] & 0xfb == 0x48, code[j + 1] == 0x89, code[j + 2] & 0xc7 == 0xc7 { j += 3 }
-                    case 0x3d:
-                        call = .open
-                        if code[j] == 0xbe { j += 5 }
-                    default: continue
-                    }
-                    guard j < code.count, code[j] == 0xe8, let rel = code.u32(at: j + 1),
-                          calls[base + j + 5 + Int(Int32(bitPattern: rel))] == call else { continue }
-                    record(call, base + i + 7 + Int(Int32(bitPattern: disp)))
+                for i in range where code[i] == 0xe8 && window.intelCall(at: i) == .open {
+                    if let binding = window.intelBinding(at: i, path: path, name: name) { result.append(binding) }
                 }
             }
         }
         return result
+    }
+
+    /// Track one returned handle through the short sequences used by desktop
+    /// launchers. A lookup on a second handle never supplies names to the first.
+    private struct LoaderWindow {
+        static let limit = 384
+        let code: Data
+        let base: Int
+        let calls: [Int: LoaderCall]
+
+        func armCall(_ word: UInt32, at pc: Int) -> LoaderCall? {
+            calls[base + pc + Int(Int32(bitPattern: word << 6) >> 4)]
+        }
+
+        private func armAddress(_ word: UInt32, at pc: Int) -> Int {
+            let delta = (Int(Int32(bitPattern: word << 8) >> 13) << 2) | Int(word >> 29 & 3)
+            return word >> 31 == 0 ? base + pc + delta : ((base + pc) & ~4095) + delta * 4096
+        }
+
+        // Literal address set up with ADR, ADRP/ADD or a register copy.
+        private func argument(_ register: UInt32, before pc: Int) -> Int? {
+            var reg = register
+            for i in stride(from: pc - 4, through: max(pc - 24, 0), by: -4) {
+                guard let op = code.u32(at: i) else { break }
+                // Unoptimized Clang spills the flags before a second open.
+                if op == 0xd503_201f || op & 0xffc0_03ff == 0xb900_03e1 { continue }
+                if op & 0xffe0_ffe0 == 0xaa00_03e0 {
+                    if op & 31 == reg { reg = op >> 16 & 31 }
+                    continue
+                }
+                if op & 31 != reg, op & 0x7f80_0000 == 0x5280_0000 { continue }
+                guard op & 31 == reg, reg != 31 else { break }
+                if op & 0x9f00_0000 == 0x1000_0000 { return armAddress(op, at: i) }
+                if op & 0xffc0_0000 == 0x9100_0000,
+                   let page = code.u32(at: i - 4), page & 0x9f00_0000 == 0x9000_0000,
+                   page & 31 == op >> 5 & 31, page & 31 != 31 {
+                    return armAddress(page, at: i - 4) + Int(op >> 10 & 4095)
+                }
+                break
+            }
+            return nil
+        }
+
+        // Clang can inline snprintf(buffer, size, "%s", constant). Follow
+        // only contiguous load/store pairs to the exact stack argument. A
+        // path passed to puts, or copied to another buffer, is unrelated.
+        private func copiedString(endingAt end: Int, stack: Int, path: (Int) -> String?) -> String? {
+            var source: UInt32?, first: Int?, last = 0
+            for i in stride(from: end - 8, through: max(0, end - 64), by: -8) {
+                guard let load = code.u32(at: i), let store = code.u32(at: i + 4),
+                      store >> 5 & 31 == 31, load & 31 == store & 31 else { break }
+                let rn = load >> 5 & 31
+                if let source, source != rn { break }
+                source = rn
+                func span(_ word: UInt32) -> (offset: Int, size: Int)? {
+                    switch word & 0xffc0_0000 {
+                    case 0xad00_0000, 0xad40_0000: // STP/LDP Q
+                        return (Int(Int32(bitPattern: word << 10) >> 25) * 16, 32)
+                    case 0x3d80_0000, 0x3dc0_0000: // STR/LDR Q
+                        return (Int(word >> 10 & 4095) * 16, 16)
+                    case 0xf900_0000, 0xf940_0000: // STR/LDR X
+                        return (Int(word >> 10 & 4095) * 8, 8)
+                    case 0x3c80_0000, 0x3cc0_0000, 0xf800_0000, 0xf840_0000: // STUR/LDUR
+                        guard word & 0xc00 == 0 else { return nil }
+                        return (Int(Int32(bitPattern: word << 11) >> 23), word >> 24 == 0x3c ? 16 : 8)
+                    default: return nil
+                    }
+                }
+                guard load & 0x0040_0000 != 0, store & 0x0040_0000 == 0,
+                      let from = span(load), let to = span(store), from.size == to.size,
+                      from.size != 32 || load & 0x7c00 == store & 0x7c00,
+                      from.offset >= 0, from.offset + stack == to.offset else { break }
+                let upper = from.offset + from.size
+                if let first, first > upper || from.offset > first { break }
+                first = from.offset
+                last = max(last, upper)
+                if from.offset == 0, let address = argument(rn, before: i),
+                   let value = path(address), value.utf8.count + 1 == last { return value }
+            }
+            return nil
+        }
+
+        // CBZ, CBNZ and B.cond store a signed word offset in bits 5...23.
+        private func branchOffset(_ word: UInt32) -> Int {
+            Int(Int32(bitPattern: word << 8) >> 13) << 2
+        }
+
+        private func armPath(before pc: Int, path: (Int) -> String?) -> LoaderPath? {
+            if let address = argument(0, before: pc) { return path(address).map(LoaderPath.literal) }
+            // Some launchers pass a stack buffer, C++ string, realpath
+            // result or an incoming CEF path. Do not promote NULL or an
+            // unrecognized first argument to a path found in diagnostics.
+            var i = pc - 4
+            if let op = code.u32(at: i), op & 0x7f80_001f == 0x5280_0001 { i -= 4 }
+            guard let op = code.u32(at: i) else { return nil }
+            if op & 0xffc0_03ff == 0x9100_03e0 {
+                let offset = Int(op >> 10 & 4095)
+                if let value = copiedString(endingAt: i, stack: offset, path: path) { return .literal(value) }
+                // Only a split CEF path can still be inferred from the two
+                // launcher arrays. Never search the pool for a printed path.
+                return .forwarded
+            }
+            // libc++ selects between the heap pointer and the in-place
+            // string storage. A plain choice between two literals is not it.
+            if op & 0xffe0_fc1f == 0x9a80_4000, let storage = code.u32(at: i - 4),
+               storage & 0xffc0_03e0 == 0x9100_03e0, storage & 31 == op >> 16 & 31,
+               let pointer = code.u32(at: i - 12), pointer & 0xffc0_03e0 == 0xf940_03e0,
+               pointer & 31 == op >> 5 & 31, (pointer >> 10 & 4095) * 8 == storage >> 10 & 4095 {
+                return .cppString
+            }
+            if op & 0xffff_ffe0 == 0xaa00_03e0, let previous = code.u32(at: i - 4) {
+                // realpath may branch over error reporting with its
+                // result still in X0. An unrelated return value is not a path.
+                for j in stride(from: i - 4, through: max(0, i - 64), by: -4) {
+                    guard let call = code.u32(at: j), call >> 26 == 0x25, armCall(call, at: j) == .realpath else { continue }
+                    if j + 4 == i { return .resolved }
+                    if let branch = code.u32(at: j + 4), branch & 0xff00_001f == 0xb500_0000,
+                       j + 4 + branchOffset(branch) == i { return .resolved }
+                }
+                if previous & 0xff00_001f == 0xb400_0000 { return .forwarded }
+            }
+            return nil
+        }
+
+        private enum Slot: Hashable {
+            case stack(UInt32, Int)
+            case global(Int)
+        }
+
+        private func slot(for op: UInt32, at pc: Int) -> Slot? {
+            let rn = op >> 5 & 31
+            let offset = op & 0x0100_0000 == 0
+                ? Int(Int32(bitPattern: op << 11) >> 23) : Int(op >> 10 & 4095) * 8
+            if rn == 29 || rn == 31 { return .stack(rn, offset) }
+            // CEF stashes the dlopen result in a global next to its API
+            // table. Match the address, even with different page registers.
+            for j in stride(from: pc - 4, through: max(0, pc - 128), by: -4) {
+                guard let word = code.u32(at: j) else { return nil }
+                // A call's low bits are a displacement, not a destination
+                // register. Only a saved page register survives that call.
+                if word >> 26 == 0x25 {
+                    guard (19...28).contains(rn) else { return nil }
+                    continue
+                }
+                guard word & 31 == rn else { continue }
+                if word & 0x9f00_0000 == 0x9000_0000 {
+                    return .global(armAddress(word, at: j) + offset)
+                }
+                if word & 0xffc0_0000 == 0x9100_0000, let address = argument(rn, before: j + 4) {
+                    return .global(address + offset)
+                }
+                if word & 0xffc0_0000 == 0xf900_0000 { continue }
+                return nil
+            }
+            return nil
+        }
+
+        func armBinding(at pc: Int, path: (Int) -> String?, name: (Int) -> String?) -> LoaderBinding? {
+            guard let source = armPath(before: pc, path: path) else { return nil }
+            var found = Set<String>(), visited = Set<Int>()
+            var pending = [(pc + 4, Set<UInt32>([0]), Set<Slot>())]
+            while var (i, registers, slots) = pending.popLast() {
+                while i < pc + Self.limit, !registers.isEmpty || !slots.isEmpty,
+                      visited.insert(i).inserted, let op = code.u32(at: i) {
+                    defer { i += 4 }
+                    let rd = op & 31
+                    if op >> 26 == 0x25 { // BL
+                        if registers.contains(0), armCall(op, at: i) == .symbol,
+                           let address = argument(1, before: i), let api = name(address) { found.insert(api) }
+                        registers = registers.filter { $0 >= 19 && $0 <= 28 }
+                    } else if op & 0xffc0_03ff == 0xb940_03e1 { // LDR w1, [sp, #offset]
+                        registers.remove(1)
+                    } else if op & 0xffe0_ffe0 == 0xaa00_03e0 { // MOV
+                        let held = registers.contains(op >> 16 & 31)
+                        registers.remove(rd)
+                        if held && rd != 31 { registers.insert(rd) }
+                    } else if op & 0xff80_0000 == 0xf900_0000 || op & 0xffa0_0c00 == 0xf800_0000 {
+                        let key = slot(for: op, at: i)
+                        if op & 0x0040_0000 == 0 { // STR, STUR
+                            if let key {
+                                slots.remove(key)
+                                if registers.contains(rd) { slots.insert(key) }
+                            }
+                        } else { // LDR, LDUR
+                            registers.remove(rd)
+                            if let key, slots.contains(key) { registers.insert(rd) }
+                        }
+                    } else if op & 0x7e00_0000 == 0x3400_0000 || op & 0xff00_0010 == 0x5400_0000 {
+                        let jump = branchOffset(op)
+                        guard jump > 4 && i + jump < pc + Self.limit else { continue }
+                        // A failed lookup can lead to a fallback (e.g. ChromeMain).
+                        // Keep that branch's own handle state. A call or return in
+                        // the success branch must not hide or supply this lookup.
+                        if op & 0xff00_001f == 0xb400_0000, let call = code.u32(at: i - 4),
+                           call >> 26 == 0x25, armCall(call, at: i - 4) == .symbol {
+                            pending.append((i + jump, registers, slots))
+                        } else {
+                            // CBNZ/B.NE over an early error return. The test
+                            // may be for the second of two required handles.
+                            let cbnz = op & 0xff00_0000 == 0xb500_0000
+                            let bne = op & 0xff00_001f == 0x5400_0001
+                            let exits = code.u32(at: i + jump - 4).map { $0 >> 26 == 0x05 } == true
+                            if cbnz && registers.contains(rd) || (cbnz || bne) && exits { i += jump - 4 }
+                        }
+                    } else if op == 0xd503_201f || op == 0x1400_0001 || op & 0xffe0_0c10 == 0xfa40_0800 {
+                        continue // NOP, branch to next instruction, CCMP
+                    } else if op & 0x9f00_0000 == 0x9000_0000 || op & 0x9f00_0000 == 0x1000_0000
+                                || op & 0xffc0_0000 == 0x9100_0000 || op & 0x7f80_0000 == 0x5280_0000
+                                || op & 0xffc0_001f == 0xf100_001f {
+                        registers.remove(rd)
+                    } else {
+                        break
+                    }
+                }
+            }
+            return found.isEmpty ? nil : LoaderBinding(path: source, names: found)
+        }
+
+        func intelCall(at i: Int) -> LoaderCall? {
+            guard let rel = code.u32(at: i + 1) else { return nil }
+            return calls[base + i + 5 + Int(Int32(bitPattern: rel))]
+        }
+
+        // Recognize the small x86_64 launcher sequence, stopping on
+        // unsupported instructions rather than scanning past a clobber.
+        func intelBinding(at pc: Int, path: (Int) -> String?, name: (Int) -> String?) -> LoaderBinding? {
+            func literal(at i: Int, register: UInt8) -> Int? {
+                guard i >= 0, i + 7 <= code.count, code[i] == 0x48, code[i+1] == 0x8d,
+                      code[i+2] == register, let disp = code.u32(at: i + 3) else { return nil }
+                return base + i + 7 + Int(Int32(bitPattern: disp))
+            }
+            // LEA path(%rip),%rdi; optional MOV $flags,%esi; CALL open.
+            let lea = pc >= 5 && code[pc-5] == 0xbe ? pc - 12 : pc - 7
+            guard let address = literal(at: lea, register: 0x3d), let library = path(address) else { return nil }
+            var registers: Set<Int> = [0], slots = Set<UInt8>(), found = Set<String>()
+            var api: String?, i = pc + 5
+            while i + 3 <= code.count, i < pc + Self.limit, !registers.isEmpty || !slots.isEmpty {
+                let rex = code[i], op = code[i+1], modRM = code[i+2]
+                if let pointer = literal(at: i, register: 0x35) { // LEA name(%rip),%rsi
+                    api = name(pointer)
+                    registers.remove(6)
+                    i += 7
+                } else if literal(at: i, register: 0x3d) != nil {
+                    registers.remove(7)
+                    i += 7
+                } else if rex == 0xe8 {
+                    if registers.contains(7), intelCall(at: i) == .symbol, let api { found.insert(api) }
+                    registers.formIntersection([3, 12, 13, 14, 15])
+                    api = nil
+                    i += 5
+                } else if (0x48...0x4f).contains(rex), op == 0x89 || op == 0x8b {
+                    let reg = Int(modRM >> 3 & 7) + (rex & 4 == 0 ? 0 : 8)
+                    let rm = Int(modRM & 7) + (rex & 1 == 0 ? 0 : 8)
+                    if modRM >= 0xc0 {
+                        let (src, dst) = op == 0x89 ? (reg, rm) : (rm, reg)
+                        let held = registers.contains(src)
+                        registers.remove(dst)
+                        if held { registers.insert(dst) }
+                        if dst == 6 { api = nil }
+                        i += 3
+                    } else if modRM & 0xc0 == 0x40, rm == 5, i + 4 <= code.count {
+                        let slot = code[i+3]
+                        if op == 0x89 {
+                            slots.remove(slot)
+                            if registers.contains(reg) { slots.insert(slot) }
+                        } else {
+                            registers.remove(reg)
+                            if slots.contains(slot) { registers.insert(reg) }
+                            if reg == 6 { api = nil }
+                        }
+                        i += 4
+                    } else { break }
+                } else if (0xb8...0xbf).contains(rex) { // MOV imm32, register
+                    registers.remove(Int(rex - 0xb8))
+                    if rex == 0xbe { api = nil }
+                    i += 5
+                } else if rex == 0x41, (0xb8...0xbf).contains(op) { // MOV imm32, r8d...r15d
+                    registers.remove(Int(op - 0xb8) + 8)
+                    i += 6
+                } else if rex == 0x0f, op == 0x95, modRM >= 0xc0 { // SETNE r8
+                    registers.remove(Int(modRM & 3))
+                    i += 3
+                } else if rex == 0x20, op >= 0xc0 { // AND r8, r8
+                    registers.remove(Int(op & 3))
+                    i += 2
+                } else if rex == 0x80, op >= 0xf8 { i += 3 } // CMP imm8, r8
+                else if (0x48...0x4f).contains(rex), op == 0x85, modRM >= 0xc0 { i += 3 }
+                else if rex == 0x48, op == 0x83, modRM == 0x7d { i += 5 }
+                else if rex == 0x74 || rex == 0x75 {
+                    // A short JNE over a return block ending in JMP.
+                    let target = i + 2 + Int(Int8(bitPattern: op))
+                    if rex == 0x75, target > i + 3, target < code.count, code[target - 2] == 0xeb {
+                        i = target
+                    } else { i += 2 }
+                }
+                else if rex == 0x0f, op == 0x84 || op == 0x85 { i += 6 }
+                else if rex == 0x90 { i += 1 }
+                else { break }
+            }
+            return found.isEmpty ? nil : LoaderBinding(path: .literal(library), names: found)
+        }
     }
 }

@@ -75,13 +75,16 @@ struct MachO {
 
     enum LookupForm { case page, relative, intel }
 
-    /// A non-executable fixture with literal dlsym arguments. Pass lookups to leave
-    /// diagnostic literals unused, or padding to put a call across a read boundary.
+    /// Each dlopen saves a separate handle. Only the selected handle flows
+    /// into dlsym. Strings outside opens and lookups model diagnostic text.
     static func loader(
         strings: [String], constants: Data = Data(), lookups: [String]? = nil,
-        form: LookupForm = .page, padding: Int = 0, secondStub: UInt32 = 1
+        form: LookupForm = .page, padding: Int = 0, secondStub: UInt32 = 1,
+        opens: [String]? = nil, handle: Int = 0, customDlsym: Bool = false
     ) -> Data {
-        let libraries = image([.loadDylib(DesktopFixture.appKit), .loadDylib("/usr/lib/libSystem.B.dylib")])
+        var commands: [Command] = [.loadDylib(DesktopFixture.appKit), .loadDylib("/usr/lib/libSystem.B.dylib")]
+        if customDlsym { commands.append(.loadDylib("@rpath/Plugin.dylib")) }
+        let libraries = image(commands)
         var body = Data(libraries.dropFirst(32))
         let names = lookups ?? strings.filter { !$0.isEmpty && !$0.contains("/") }
         var cstrings = Data()
@@ -90,10 +93,28 @@ struct MachO {
             offsets[string] = UInt32(cstrings.count)
             cstrings.append(contentsOf: (string + "\0").utf8)
         }
+        // Offsets from __cstring, immediately followed by __const. A single
+        // constant contains a literal path after binary padding. Split arrays
+        // model a path constructed on the stack by the CEF launcher.
+        let paths: [UInt32?]
+        if let opens {
+            paths = opens.map { offsets[$0]! }
+        } else if constants.dropLast().contains(0) {
+            paths = [nil]
+        } else if let start = constants.range(of: Data("../".utf8))?.lowerBound {
+            paths = [UInt32(cstrings.count + start)]
+        } else {
+            paths = strings.filter { $0.contains("/") }.map { offsets[$0]! }
+        }
+        precondition(paths.count <= 2 && (0...1).contains(handle))
+        let openSize = paths.reduce(0) { $0 + ($1 == nil ? 16 : 20) }
+        let lookupSize = form == .intel ? 15 : 16
+        // Padding places the first name load at the requested offset.
+        let nops = max(0, padding - openSize - (form == .intel ? 3 : 4))
         // LC_SEGMENT_64 with four sections, LC_SYMTAB and LC_DYSYMTAB.
         let segmentSize: UInt32 = 72 + 4 * 80
         let text = UInt32(libraries.count) + segmentSize + 24 + 80
-        let stubs = text + UInt32(padding + names.count * 12 + 4)
+        let stubs = text + UInt32(nops + openSize + names.count * lookupSize + 4)
         let pool = stubs + 24
         let arrays = pool + UInt32(cstrings.count)
         let symbolOffset = (arrays + UInt32(constants.count) + 7) & ~7
@@ -104,7 +125,7 @@ struct MachO {
         }
         body.le(0x19, segmentSize)
         field("__TEXT")
-        body.le(0, 1, 0x4000, 0, 0, 0, symbolOffset, 0, 5, 5, 4, 0)
+        body.le(0, 1, symbolOffset, 0, 0, 0, symbolOffset, 0, 5, 5, 4, 0)
         func section(_ name: String, at start: UInt32, size: UInt32, alignment: UInt32 = 0,
                      flags: UInt32 = 0, stubSize: UInt32 = 0) {
             field(name)
@@ -112,45 +133,79 @@ struct MachO {
             body.le(start, 1, size, 0, start, alignment, 0, 0, flags, 0, stubSize, 0)
         }
         section("__text", at: text, size: stubs - text, alignment: 2, flags: 0x8000_0400)
-        section("__stubs", at: stubs, size: 24, alignment: 2, flags: 0x8000_0408, stubSize: 12)
+        section("__stubs", at: stubs, size: 24, alignment: form == .intel ? 0 : 2, flags: 0x8000_0408, stubSize: 12)
         section("__cstring", at: pool, size: UInt32(cstrings.count), flags: 2)
         section("__const", at: arrays, size: UInt32(constants.count))
         body.le(2, 24, symbolOffset, 2, symbolOffset + 40, UInt32(symbols.count))
         body.le(0xb, 80, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, symbolOffset + 32, 2, 0, 0, 0, 0)
         var file = Data()
         let cpu: UInt32 = form == .intel ? 0x0100_0007 : 0x0100_000c
-        file.le(0xfeed_facf, cpu, 0, 2, 5, UInt32(body.count), 0x80, 0)
+        file.le(0xfeed_facf, cpu, 0, 2, UInt32(commands.count + 3), UInt32(body.count), 0x80, 0)
         file.append(body)
-        file.append(Data(count: padding))
-        for name in names {
-            let address = pool + offsets[name]!
+        if form == .intel {
+            file.append(Data(repeating: 0x90, count: nops))
+        } else {
+            for _ in 0..<(nops / 4) { file.le(0xd503_201f) }
+        }
+        func literal(_ address: UInt32, argument: UInt32) {
             let pc = UInt32(file.count)
             switch form {
             case .page:
-                // ADRP X1, page(name); ADD X1, X1, offset(name)
+                // ADRP and ADD directly into X0 or X1.
                 let page = (address >> 12) - (pc >> 12)
-                file.le(0x9000_0001 | ((page & 3) << 29) | ((page >> 2) << 5),
-                        0x9100_0021 | ((address & 0xfff) << 10))
+                file.le(0x9000_0000 | ((page & 3) << 29) | ((page >> 2) << 5) | argument,
+                        0x9100_0000 | ((address & 0xfff) << 10) | (argument << 5) | argument)
             case .relative:
-                // ADR X21, name; MOV X1, X21
+                // ADR X21, literal; MOV X0/X1, X21
                 let delta = address - pc
-                file.le(0x1000_0015 | ((delta & 3) << 29) | ((delta >> 2) << 5), 0xaa15_03e1)
+                file.le(0x1000_0015 | ((delta & 3) << 29) | ((delta >> 2) << 5), 0xaa15_03e0 | argument)
             case .intel:
-                // LEA name(%rip), %rsi; CALL second stub
-                file.append(contentsOf: [0x48, 0x8d, 0x35])
+                // LEA literal(%rip), %rdi/%rsi
+                file.append(contentsOf: [0x48, 0x8d, argument == 0 ? 0x3d : 0x35])
                 file.le(address - pc - 7)
-                file.append(0xe8)
-                file.le(stubs - pc)
-                continue
             }
-            file.le(0x9400_0000 | ((stubs + 12 - UInt32(file.count)) >> 2))
         }
-        file.le(0xd65f_03c0) // RET
+        func call(_ stub: UInt32) {
+            if form == .intel {
+                file.append(0xe8)
+                file.le(stub - UInt32(file.count) - 4)
+            } else {
+                file.le(0x9400_0000 | ((stub - UInt32(file.count)) >> 2))
+            }
+        }
+        for (index, offset) in paths.enumerated() {
+            if let offset {
+                literal(pool + offset, argument: 0)
+            } else {
+                precondition(form != .intel)
+                file.le(0x9100_83e0) // ADD X0, SP, #32
+            }
+            if form == .intel {
+                file.append(contentsOf: [0xbe, 2, 0, 0, 0]) // MOV $2, %esi
+                call(stubs)
+                file.append(contentsOf: index == 0 ? [0x48, 0x89, 0xc3] : [0x49, 0x89, 0xc4]) // RAX to RBX/R12
+            } else {
+                file.le(0x5280_0041) // MOV W1, #2
+                call(stubs)
+                file.le(0xaa00_03f3 + UInt32(index)) // MOV X19/X20, X0
+            }
+        }
+        for name in names {
+            if form == .intel {
+                file.append(contentsOf: handle == 0 ? [0x48, 0x89, 0xdf] : [0x4c, 0x89, 0xe7]) // RBX/R12 to RDI
+            } else {
+                file.le(handle == 0 ? 0xaa13_03e0 : 0xaa14_03e0) // MOV X0, X19/X20
+            }
+            literal(pool + offsets[name]!, argument: 1)
+            call(stubs + 12)
+        }
+        file.le(form == .intel ? 0x9090_90c3 : 0xd65f_03c0) // RET and padding
+        precondition(file.count == stubs)
         file.append(Data(count: 24)) // Only the indirect symbol table identifies the stubs.
         file.append(cstrings)
         file.append(constants)
         file.append(Data(count: Int(symbolOffset) - file.count))
-        file.le(1, 0x0200_0001, 0, 0, 9, 0x0200_0001, 0, 0)
+        file.le(1, 0x0200_0001, 0, 0, 9, customDlsym ? 0x0300_0001 : 0x0200_0001, 0, 0)
         file.le(0, secondStub) // _dlopen, normally _dlsym
         return file + symbols
     }

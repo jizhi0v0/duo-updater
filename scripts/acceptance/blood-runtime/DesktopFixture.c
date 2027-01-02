@@ -10,7 +10,10 @@ __attribute__((used)) static const char ua[] = "ua Electron/" VERSION " Chrome/"
 int ElectronMain(void) { return 1; }
 int ChromeMain(void) { return 2; }
 int Other(void) { return 3; }
-int cef_initialize(void) { return 1; }
+#ifndef CEF_RESULT
+#define CEF_RESULT 152
+#endif
+int cef_initialize(void) { return CEF_RESULT; }
 int cef_execute_process(void) { return 2; }
 void cef_shutdown(void) {}
 #elif defined(NOTES_PLUGIN)
@@ -24,6 +27,66 @@ int ElectronMain(void) { return 38; }
 #endif
 #endif
 int ShowNotes(void) { return 27; }
+#elif defined(COMMANDS)
+// The same spelling as the system lookup, imported from a different library.
+void *dlsym(void *handle, const char *command) { return NULL; }
+#elif defined(COPIED_PATH)
+#define PLUGIN "@executable_path/../Frameworks/Renamed.framework/Renamed"
+#define SYSTEM "/usr/lib/libSystem.B.dylib"
+int main(void) {
+    char path[256];
+#ifdef ACTIVE_PLUGIN
+    puts(SYSTEM);
+    snprintf(path, sizeof(path), "%s", PLUGIN);
+#else
+    puts(PLUGIN);
+    snprintf(path, sizeof(path), "%s", SYSTEM);
+#endif
+    void *lib = dlopen(path, RTLD_LAZY);
+    if (!lib) return 4;
+    int (*entry)(void) = dlsym(lib, "ElectronMain");
+    printf("executed %d\n", entry ? entry() : 0);
+}
+#elif defined(SYSTEM_ONLY)
+int main(void) {
+    puts("@executable_path/../Frameworks/Renamed.framework/Renamed");
+    void *system = dlopen("/usr/lib/libSystem.B.dylib", RTLD_LAZY);
+    if (!system) return 4;
+    void *entry = dlsym(system, "ElectronMain");
+    printf("lookup=%d\n", entry != NULL);
+}
+#elif defined(TWO_ENGINES)
+extern int ChromeMain(void);
+int main(void) {
+    void *a = dlopen("@executable_path/../Frameworks/Browser Framework.framework/Browser Framework", RTLD_LAZY);
+    int (*first)(void) = a ? dlsym(a, "ElectronMain") : 0;
+    void *b = dlopen("@executable_path/../Frameworks/Renamed.framework/Renamed", RTLD_LAZY);
+    int (*second)(void) = b ? dlsym(b, "ElectronMain") : 0;
+    if (!first || !second) return 4;
+    printf("entries=%d,%d,%d\n", ChromeMain(), first(), second());
+}
+#elif defined(LOCAL_SYMBOLS)
+int main(void) {
+    void *lib = dlopen("@executable_path/../Frameworks/Renamed.framework/Renamed", RTLD_LAZY);
+    if (!lib) return 4;
+    int (*run)(void) = dlsym(lib, "ElectronMain");
+    printf("lookup=%d\n", run ? run() : 0);
+}
+#elif defined(HANDLE_PAIR)
+int main(void) {
+    void *a = dlopen("@executable_path/../Frameworks/Renamed.framework/Renamed", RTLD_LAZY);
+    void *b = dlopen("@executable_path/../Frameworks/libUnrelated.dylib", RTLD_LAZY);
+    if (!a || !b) return 4;
+#ifdef NAMED_HANDLE
+    int (*entry)(void) = dlsym(a, "ElectronMain");
+    int (*notes)(void) = dlsym(b, "ShowNotes");
+#else
+    int (*entry)(void) = dlsym(b, "ElectronMain");
+    int (*notes)(void) = dlsym(a, "ShowNotes");
+#endif
+    if (!notes) return 6;
+    printf("executed %d\n", entry ? entry() : notes());
+}
 #elif defined(NOTES_PATH)
 int main(void) {
     puts("@executable_path/../Frameworks/Renamed.framework/Renamed");
@@ -80,7 +143,12 @@ static const struct {
 #endif
     char image[sizeof(CEF_IMAGE)];
 } parts __attribute__((used,section("__TEXT,__const"))) = {
-    0xf7, CEF_DIRECTORY,
+#ifdef PRINTABLE
+    0x41,
+#else
+    0xf7,
+#endif
+    CEF_DIRECTORY,
 #ifdef UNUSED_ROOT
     "../Frameworks",
 #endif
@@ -139,14 +207,20 @@ int main(int argc, char **argv) {
     puts("cef_execute_process");
     puts("cef_shutdown");
     return lib && dlsym(lib, "Other") != NULL;
+#elif defined(PRINTABLE)
+    int (*start)(void) = lib ? dlsym(lib, "cef_initialize") : 0;
+    if (!start || !dlsym(lib, "cef_shutdown") || !dlsym(lib, "cef_execute_process")) return 7;
+    printf("executed %d\n", start());
+#elif defined(CHROME_FALLBACK)
+    if (!lib) return 3;
+    int (*start)(void) = dlsym(lib, "cef_initialize");
+    if (!start || !dlsym(lib, "cef_execute_process") || !dlsym(lib, "cef_shutdown")) {
+        start = dlsym(lib, "ChromeMain");
+    }
+    if (!start) return 3;
+    printf("executed %d\n", start());
 #else
-    if (lib && dlsym(lib, "cef_initialize") && dlsym(lib, "cef_execute_process") && dlsym(lib, "cef_shutdown")) return 1;
-#ifdef CHROME_FALLBACK
-    int (*entry)(void) = lib ? dlsym(lib, "ChromeMain") : 0;
-    return entry ? entry() : 0;
-#else
-    return 0;
-#endif
+    return lib && dlsym(lib, "cef_initialize") && dlsym(lib, "cef_execute_process") && dlsym(lib, "cef_shutdown");
 #endif
 #else
     void *lib = dlopen(NULL, RTLD_LAZY);

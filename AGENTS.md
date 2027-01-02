@@ -113,6 +113,8 @@ CI and the real-machine and local adversarial-review records remain required.
   repeating work. Never combine observations from separate attempts.
 - Follow [the acceptance procedure](scripts/acceptance.md) for product changes.
   Map every shipped path and add observations for new behavior. Check the
+  [feature table rules](scripts/acceptance.md#localized-feature-text) before
+  adding UI copy to the shared string catalog. Inspect the
   complete diff and local review packet before running tools on a signing
   machine. Keep local transcripts private.
 - During a release, use `gh event listen` on the version-preparation or

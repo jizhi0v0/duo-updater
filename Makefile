@@ -85,6 +85,7 @@ test-scripts: check-python
 	$(PYTHON) scripts/test_check_swift_backdeploy.py
 	$(PYTHON) scripts/test_claude_lag_probe.py
 	$(PYTHON) scripts/test_app_test_coverage.py
+	$(PYTHON) scripts/test_check_localizable_keys.py
 	$(PYTHON) scripts/test_check_localizable_specifiers.py
 	$(PYTHON) scripts/check_localizable_specifiers.py
 	$(PYTHON) scripts/check_staged_version_use.py

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hold Localizable.xcstrings and the source it serves to the same set of keys.
+"""Hold each string catalog and its callers to the same set of keys.
 
 A localizable key is a string the compiler builds from the literal *and* the
 format specifier of every interpolated value: an `Int` becomes `%lld`, a
@@ -43,6 +43,8 @@ import pathlib
 import re
 import subprocess
 import sys
+
+from check_acceptance_coverage import unique
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 CATALOG = REPO / "App" / "Resources" / "Localizable.xcstrings"
@@ -114,9 +116,9 @@ def build(derived_data: pathlib.Path) -> None:
         sys.exit(f"✗ the extraction build failed:\n{tail}\n{result.stderr[-2000:]}")
 
 
-def keys_from_source(derived_data: pathlib.Path) -> dict[str, str]:
-    """Every key the compiler emitted, mapped to the `file:line` it came from."""
-    found: dict[str, str] = {}
+def keys_from_source(derived_data: pathlib.Path) -> dict[tuple[str, str], dict[str, int]]:
+    """Keep every source file. Two features can request the same spelling."""
+    found = {}
     # Only this configuration's intermediates. Each configuration writes its own
     # copy (Build/Intermediates.noindex/<project>.build/<Configuration>/…), and
     # every local cache made before the switch to Debug still holds a Release
@@ -124,22 +126,45 @@ def keys_from_source(derived_data: pathlib.Path) -> dict[str, str]:
     # catalog entry or make a deleted key look missing.
     pattern = f"Build/Intermediates.noindex/*.build/{CONFIGURATION}/**/*.stringsdata"
     for path in derived_data.glob(pattern):
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, UnicodeDecodeError):
-            continue
+        data = json.loads(path.read_text(encoding="utf-8"))
         source = data.get("source", "")
         try:
-            source = str(pathlib.Path(source).relative_to(REPO))
+            source = str((REPO / source).resolve().relative_to(REPO))
         except ValueError:
             pass
-        for entry in data.get("tables", {}).get(TABLE, []):
-            key = entry.get("key")
-            if key is None:
-                continue
-            line = entry.get("location", {}).get("startingLine")
-            found.setdefault(key, f"{source}:{line}" if line else source)
+        for table, entries in data.get("tables", {}).items():
+            for entry in entries:
+                if "key" in entry:
+                    sites = found.setdefault((table, entry["key"]), {})
+                    sites[source] = entry.get("location", {}).get("startingLine", 0)
     return found
+
+
+def feature_coverage(source, catalogs):
+    """A named table must trigger every suite that covers one of its callers."""
+    owners = {}
+    scripts = REPO / "scripts"
+    for mapping in [*scripts.glob("acceptance/*/TEST_MAPPING"), scripts / "scan-folders/TEST_MAPPING"]:
+        for path in json.loads(mapping.read_text(encoding="utf-8"), object_pairs_hook=unique)["paths"]:
+            owners.setdefault(path, set()).add(mapping.parent.name)
+    default = catalogs[TABLE]
+    language = default["sourceLanguage"]
+    required = {lang for entry in default["strings"].values()
+                for lang in entry.get("localizations", {})} - {language}
+    for table, catalog in catalogs.items():
+        if table == TABLE:
+            continue
+        path = str((CATALOG.parent / (table + ".xcstrings")).relative_to(REPO))
+        if catalog["sourceLanguage"] != language or not catalog["strings"]:
+            yield f"{path} needs entries in the app's source language"
+        for key, entry in catalog["strings"].items():
+            if set(entry.get("localizations", {})) - {language} != required:
+                yield f"{path} needs the app's translation languages for {key!r}"
+        callers = {file for (name, key), sites in source.items() if name == table for file in sites}
+        for file in sorted(callers):
+            suites = owners.get(file, set())
+            if not suites or not suites.issubset(owners.get(path, set())):
+                yield f"Map {path} to every acceptance suite for {file}"
 
 
 def report(title: str, detail: str, rows: list[str]) -> None:
@@ -173,6 +198,10 @@ def main() -> int:
     )
 
     build(derived_data)
+    return check(derived_data)
+
+
+def check(derived_data: pathlib.Path) -> int:
     source = keys_from_source(derived_data)
     if not source:
         sys.exit(
@@ -180,28 +209,40 @@ def main() -> int:
             "localizable keys at all, which means this check is testing nothing."
         )
 
-    catalog = set(json.loads(CATALOG.read_text(encoding="utf-8"))["strings"])
+    # The legacy shared table always triggers its full mapping. Keep its
+    # existing parser. Only named tables can route changes by language set.
+    catalogs = {TABLE: json.loads(CATALOG.read_text(encoding="utf-8"))}
+    for path in CATALOG.parent.rglob("*.xcstrings"):
+        if path.parent != CATALOG.parent:
+            sys.exit(f"Keep feature catalogs directly in App/Resources: {path.name}")
+        if path != CATALOG:
+            catalogs[path.stem] = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
+    catalog = {(table, key) for table, data in catalogs.items() for key in data["strings"]}
 
-    missing = sorted(k for k in set(source) - catalog if has_words(k))
-    unreachable = sorted(catalog - set(source) - ALLOWED_UNREACHABLE)
+    missing = sorted(k for k in set(source) - catalog if k[0] != TABLE or has_words(k[1]))
+    unreachable = sorted(catalog - set(source) - {(TABLE, key) for key in ALLOWED_UNREACHABLE})
+    gaps = list(feature_coverage(source, catalogs))
 
     if missing:
         report(
             f"{len(missing)} key(s) the source asks for are not in the catalog",
             "These render their English source in every language.",
-            [f"{source[key]}  {key!r}" for key in missing],
+            [f"{file}:{line}  {table}: {key!r}" for table, key in missing
+             for file, line in source[table, key].items()],
         )
     if unreachable:
         report(
             f"{len(unreachable)} key(s) in the catalog no source site asks for",
             "Translated, never shown. Usually a specifier that does not match "
             "the call site — an Int argument spelled %@ instead of %lld.",
-            [repr(key) for key in unreachable],
+            [f"{table}: {key!r}" for table, key in unreachable],
         )
-    if missing or unreachable:
+    if gaps:
+        report("Incomplete feature catalog coverage", "Check the languages and TEST_MAPPING files.", gaps)
+    if missing or unreachable or gaps:
         return 1
 
-    print(f"✓ localizable keys agree — {len(catalog)} in the catalog, all reachable")
+    print(f"✓ localizable keys agree — {len(catalog)} in {len(catalogs)} catalog(s), all reachable")
     return 0
 
 

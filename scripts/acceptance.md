@@ -65,6 +65,31 @@ and separate signed receipt protocol in the required `real-machine` job.
 The same coverage review covers those paths. For a mixed PR run both
 protocols and include both results.
 
+### Localized feature text
+
+Keep shared copy and dynamic lookups in `Localizable.xcstrings`. Editing
+that file still runs every suite that maps it, even for a new key. A new
+key can change a fallback in existing code, including an interpolated key.
+
+For copy owned by one feature, put a named table directly under
+`App/Resources/`. Use a literal table name with SwiftUI's `tableName:`
+or Foundation's `table:`. Map the catalog to every suite covering a
+caller, include it in the probe's resources and assert the translated
+result. Keep the default catalog mapping. When moving keys, compare each
+language before and after and check for consumers outside the compiler's
+extraction, including runtime lookups and test drivers.
+
+App CI compares the compiler's table and key pairs with each catalog and
+checks every emitted caller against the mappings. Feature entries use the
+app's translation languages. Format checks cover every table. Installation
+and release builds check for the files the catalog compiler expects.
+
+An edit to an existing flat translated table with the same source and
+localization languages runs its mapped suites plus every independent path
+trigger. Adding or removing a table, changing its language set, or using
+an unfamiliar format also runs the shared catalog suites. Invalid JSON,
+duplicate fields and links in a changed feature catalog stop planning.
+
 ## Build and report observations
 
 The local runner exports the PR commit into a new directory for each suite.
@@ -436,23 +461,35 @@ again before acting. A snapshot is only a handoff note.
    and warm dependency caches while waiting. Resolve blockers before
    reserving devices. Reproduce a device-only question separately when needed.
 3. Once reviewed, run the following command with an agent-controlled stdin
-   pipe. Send one lane name and newline per waiting event only after
+   pipe. Send one reply and newline per waiting event only after
    preparing the resources. Never preload replies. EOF cancels the run. The supervisor starts one pending attempt and builds each
    signed archive once before asking for devices. It keeps the archives
    only for this process. Use a fresh journal and record path each time.
 
 ```sh
-python3 "$runner" run --pr "$PR" --vm "$VM" --record "$work/record" \
+python3 "$runner" run --pr "$PR" --record "$work/record" \
     --staged "$work/progress.jsonl" --leases
 ```
 
-On a host with VM-aware `agent-lease`, set `VM` to the original guest UUID
-or a selected interchangeable guest's UUID. At the `mac` waiting event acquire
+With `--leases`, the supervisor checks VMPal's host inventory before
+starting an attempt or building. Have a macOS guest running at this point.
+This check neither contacts the guest nor reserves it.
+
+At the `mac` waiting event acquire
 `screen`, plus `duo-updater` only if using the installed host app. Send
-`mac` over the pipe. At the `vm` waiting event release finished host resources, acquire
+`mac` over the pipe. At the `vm` waiting event release finished host resources.
+For interchangeable guests, choose a current VMPal guest from the required
+pool. A lease registration alone cannot establish availability. Acquire
 `vm:$VM`, check guest control, save the session and verify snapshots
-before any baseline switch. Send `vm` over the pipe. Restore and verify the
-guest before releasing it, including after failure. Foreground window
+before any baseline switch. When the waiting event has `select_vm: true`,
+send `vm <UUID>` with the actual guest UUID. If lease or readiness checks
+fail before the first transfer, restore and release the old guest before
+choosing another. The same process keeps the signed archives and Mac results.
+
+The first successful guest preflight pins that guest for every transfer,
+retry and suite. For a required machine, pin it from the start with
+`--vm "$VM"`. For all pinned handoffs reply with just `vm`.
+Restore and verify the guest before releasing it, including after failure. Foreground window
 changes additionally need `screen`. Keep guest-only work in the background.
 For each queued request use one background `wait` with the same targets,
 collect its completion and confirm ownership. Use silent waits when
@@ -462,7 +499,7 @@ or stale notices after checking ownership. On cancellation leave the queue.
 The supervisor never acquires or releases leases. With `--leases` it checks
 the current session's screen or VM lease before each suite and pauses if
 less than or equal to 17 minutes remain. Renew for the remaining work and
-cleanup. On machines without this CLI integration omit `--leases` and
+cleanup. On machines without this CLI integration supply `--vm "$VM"`, omit `--leases` and
 have the agent verify all required reservations under local rules. Keep any
 existing shared locks until the corresponding work is done.
 

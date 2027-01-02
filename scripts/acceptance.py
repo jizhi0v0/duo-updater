@@ -255,6 +255,10 @@ def packet(goal, plan, base, head, *, review_round=1, prior_gaps=(), approved_he
         ".github/workflows/adversarial-review.yml": "adversarial_review",
     }
     for path in plan["policy"]:
+        if path in gate.CATALOG_CHECKS:
+            sources.update(gate.CATALOG_CHECKS)
+            sources.update(["scripts/check_acceptance_coverage.py", "scripts/test_check_acceptance_coverage.py"])
+            continue
         if path == ".github/workflows/real-machine.yml":
             sources.update(["scripts/check_scan_folders.py", "scripts/test_check_scan_folders.py"])
         name = checks.get(path) or Path(path).stem.removeprefix("test_").removeprefix("check_")
@@ -615,13 +619,30 @@ def preflight(vm, scratch, required_kib):
     return output(*prefix, *script, timeout=60).strip() == "ready"
 
 
-def handoff(lane, check_current, event, suite=None):
-    event("waiting", lane=lane, suite=suite)
-    print(f"Waiting for agent resource handoff: {lane}", flush=True)
-    if sys.stdin.readline() != lane + "\n":
+def handoff(lane, check_current, event, suite=None, *, select_vm=False):
+    event("waiting", lane=lane, suite=suite, select_vm=select_vm)
+    reply = "vm <UUID>" if select_vm else lane
+    print(f"Waiting for agent resource handoff: {reply}", flush=True)
+    line = sys.stdin.readline()
+    guest = None
+    if select_vm:
+        match = re.fullmatch(r"vm ([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\n", line, re.I)
+        if not match:
+            raise ValueError("Resource handoff cancelled: expected vm <UUID>")
+        guest = match[1].lower()
+    elif line != lane + "\n":
         raise ValueError("Resource handoff cancelled")
     event("confirmed", lane=lane, suite=suite)
     check_current()
+    return guest
+
+
+def check_guest_inventory(vm):
+    """Inspect the host registry only. A lease entry can outlive a deleted VM."""
+    guests = json.loads(output(VMPAL, "--cli", "list", "--json", timeout=30))["vms"]
+    if not any(g.get("guest") == "macOS" and g.get("state") == "running"
+               and (vm is None or g["id"].lower() == vm) for g in guests):
+        raise ValueError("Start the requested macOS guest in VMPal before building")
 
 
 def lease_ready(resource):
@@ -638,6 +659,8 @@ def lease_ready(resource):
 def staged(plan, vm, number, check_current, event, *, leases=False):
     if sys.stdin is None or sys.stdin.isatty():
         raise ValueError("Staged runs require an agent handoff pipe on stdin")
+    if vm is None and not leases:
+        raise ValueError("Selecting a guest at handoff requires lease checks")
     check_host()
     suites = gate.expected(plan)
     results = {}
@@ -654,7 +677,8 @@ def staged(plan, vm, number, check_current, event, *, leases=False):
             results[suite] = dict(artifact=bundles[suite][1])
 
         for lane in gate.LANES:
-            handoff(lane, check_current, event)
+            select_vm = lane == "vm" and vm is None
+            vm = handoff(lane, check_current, event, select_vm=select_vm) or vm
             for suite, cases in suites.items():
                 bundle = bundles[suite]
                 work = root / suite
@@ -663,10 +687,11 @@ def staged(plan, vm, number, check_current, event, *, leases=False):
                 if lane == "vm":
                     size += bundle[0].stat().st_size
                 required = (size + 1023) // 1024
-                resource = "screen" if lane == "mac" else "vm:" + vm
 
                 def ensure_ready(space_kib):
+                    nonlocal vm
                     while True:
+                        resource = "screen" if lane == "mac" else "vm:" + vm
                         if leases and not lease_ready(resource):
                             event("lease-blocked", lane=lane, suite=suite)
                             print("Acquire or renew the lane lease (more than 17 minutes required).", flush=True)
@@ -678,7 +703,7 @@ def staged(plan, vm, number, check_current, event, *, leases=False):
                                 pass
                             event("environment-blocked", lane=lane, suite=suite)
                             print("Check console, lock, guest access, disk and permissions.", flush=True)
-                        handoff(lane, check_current, event, suite)
+                        vm = handoff(lane, check_current, event, suite, select_vm=select_vm) or vm
 
                 def before_host_launch():
                     # Extraction already consumed the archive's unpacked size.
@@ -691,6 +716,9 @@ def staged(plan, vm, number, check_current, event, *, leases=False):
                     event("unpacking", lane=lane, suite=suite)
                     transcript = host_probe(bundle, work, isolated=True, before_launch=before_host_launch)
                 else:
+                    # Pin before even the first copy. No guest-side work or
+                    # cleanup may be retried against a different machine.
+                    select_vm = False
                     while True:
                         if archive_digest(bundle[0]) != bundle[1]:
                             raise ValueError("Archive changed before VM transfer")
@@ -1380,7 +1408,7 @@ def main():
     parser.add_argument("--verdict", type=Path, help="Completed review verdict JSON for this head (approve-override)")
     parser.add_argument("--reason", help="Owner rationale for approve-override or revalidation")
     parser.add_argument("--reuse", action="store_true", help="Carry verified observations from the PR body after scope revalidation")
-    parser.add_argument("--vm", help="Running macOS VMPal guest")
+    parser.add_argument("--vm", help="Pin a VMPal guest. Omit with --staged --leases to select at handoff")
     parser.add_argument("--record", type=Path, help="New local file for the PR record")
     parser.add_argument("--staged", type=Path, metavar="JOURNAL",
                         help="Build first, then wait for agent resource handoffs on a stdin pipe")
@@ -1400,9 +1428,10 @@ def main():
     if args.snapshot and args.command != "plan":
         parser.error("--snapshot requires plan")
     if args.leases:
-        if not args.staged or not args.vm:
-            parser.error("--leases needs --staged and --vm UUID")
-        args.vm = str(uuid.UUID(args.vm))
+        if not args.staged:
+            parser.error("--leases needs --staged")
+        if args.vm is not None:
+            args.vm = str(uuid.UUID(args.vm))
     if args.staged and args.command != "run":
         parser.error("--staged requires run")
     if args.revalidate and (args.command not in {"plan", "review"} or args.review_round != 1
@@ -1683,8 +1712,10 @@ def main():
                 raise ValueError("The destination run changed during preparation")
             attempt(args.pr, plan, "run", None, carry, before_publish=confirm_source, source_body=data["body"])
         return
-    if not args.vm or not args.record:
-        parser.error("run requires --vm and --record")
+    if not args.record or (not args.vm and not args.leases):
+        parser.error("run requires --record and either --vm or --staged --leases")
+    if args.leases:
+        check_guest_inventory(args.vm)
 
     def check_current():
         check_turn(args.pr, plan)

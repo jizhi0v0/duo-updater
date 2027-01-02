@@ -20,7 +20,12 @@ ROOT = "scripts/acceptance/"
 SCAN = "scripts/scan-folders/"
 XCODE_DRIVER = "scripts/acceptance-xcode.sh"
 XCODE_SUITES = {"blood-runtime", "brew-guidance", "deskport-guidance", "manual-guidance", "remote-counts"}
+DEFAULT_CATALOG = "App/Resources/Localizable.xcstrings"
+CATALOG_CHECKS = {"scripts/check_localizable_keys.py", "scripts/test_check_localizable_keys.py",
+                  "scripts/check_localizable_specifiers.py", "scripts/test_check_localizable_specifiers.py",
+                  "scripts/verify-localizations.sh"}
 POLICY = {
+    *CATALOG_CHECKS,
     "scripts/acceptance_flow.py", "scripts/test_acceptance_flow.py",
     ".github/workflows/acceptance-coverage.yml", ".github/workflows/real-machine.yml",
     ".github/workflows/adversarial-review.yml", "scripts/check_acceptance_coverage.py",
@@ -262,6 +267,39 @@ def suite_split(old, new, head, touched, shipped, policy):
     return dict(source=source, target=target, moved=missing[source])
 
 
+def catalog_languages(tree, path):
+    """A named table isolates keys, but its language directories affect the whole bundle."""
+    entry = tree.git("--literal-pathspecs", "ls-tree", "-z", tree.sha, "--", path)
+    if not entry:
+        return None
+    if not entry.startswith("100644 blob "):
+        raise ValueError("Expected a regular string catalog: " + path)
+
+    def invalid_number(value):
+        raise ValueError("Invalid JSON number in " + path)
+
+    data = json.loads(tree.git("cat-file", "blob", tree.sha + ":" + path),
+                      object_pairs_hook=unique, parse_constant=invalid_number)
+    if (not isinstance(data, dict) or data.keys() != {"sourceLanguage", "version", "strings"}
+            or data["version"] != "1.0" or not isinstance(data["sourceLanguage"], str)
+            or not isinstance(data["strings"], dict) or not data["strings"]):
+        return None
+    languages = set()
+    for item in data["strings"].values():
+        if (not isinstance(item, dict) or item.keys() - {"localizations", "comment", "extractionState"}
+                or not isinstance(item.get("localizations"), dict)):
+            return None
+        for language, value in item["localizations"].items():
+            if not isinstance(value, dict) or value.keys() != {"stringUnit"}:
+                return None
+            unit = value["stringUnit"]
+            if (not isinstance(unit, dict) or unit.keys() != {"state", "value"}
+                    or unit["state"] != "translated" or not isinstance(unit["value"], str)):
+                return None
+            languages.add(language)
+    return data["sourceLanguage"], languages
+
+
 def plan(base, head, changed):
     if release_metadata(base, head, changed):
         print("Validated release versions, builds and localized notes", file=sys.stderr)
@@ -288,6 +326,13 @@ def plan(base, head, changed):
     mappings = {}
     old, new = base.suites(mappings), head.suites(mappings)
     split = suite_split(old, new, head, touched, shipped, policy)
+    # Preserve all direct triggers. New, removed or structurally changed
+    # tables also exercise the suites that rely on the shared language set.
+    for path in sorted(shipped - {DEFAULT_CATALOG}):
+        if path.startswith("App/Resources/") and path.endswith(".xcstrings"):
+            before, after = catalog_languages(base, path), catalog_languages(head, path)
+            if not before or before != after:
+                touched.update(name for name, data in new.items() if DEFAULT_CATALOG in data["paths"])
     # Deletions and renames may register a path for its last use. Once
     # registered, preserve that requirement even after the file is gone.
     introduced = {path for suite, data in new.items() for path in data["paths"]

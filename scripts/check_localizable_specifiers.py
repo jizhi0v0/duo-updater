@@ -216,10 +216,10 @@ def check(catalog: pathlib.Path) -> tuple[list[str], int, int]:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--catalog", default=str(CATALOG))
+    parser.add_argument("--catalog", type=pathlib.Path, help="Check just this catalog")
     args = parser.parse_args()
 
-    catalog = pathlib.Path(args.catalog)
+    catalog = args.catalog or CATALOG
     failures, keys, variants_seen = check(catalog)
 
     # A run that examined almost nothing passes for the wrong reason. The
@@ -229,6 +229,15 @@ def main() -> int:
         print(f"\n✗ only {keys} key(s) with specifiers examined in {catalog} — "
               "too few to be a real run.")
         return 1
+
+    if not args.catalog:
+        for path in sorted(CATALOG.parent.glob("*.xcstrings")):
+            if path == CATALOG:
+                continue
+            errors, count, variants_checked = check(path)
+            failures.extend(f"{path.name}  {error}" for error in errors)
+            keys += count
+            variants_seen += variants_checked
 
     if failures:
         print(f"\n✗ {len(failures)} translation(s) read an argument the call does not pass")

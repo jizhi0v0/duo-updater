@@ -24,6 +24,7 @@ import test_check_scan_folders as pilot
 PICKER = "App/Sources/Settings/FoldersSettingsPage.swift"
 NEW = "App/Sources/Settings/ScanFolderPause.swift"
 STRINGS = "App/Resources/Localizable.xcstrings"
+INVENTORY = "App/Resources/Inventory.xcstrings"
 SUITE = "scripts/acceptance/pausing/"
 SCAN = "scripts/scan-folders/"
 DATED = "## Real-machine result (2026-12-19)\n- Verified the fixture on a Mac and a VM.\n"
@@ -81,6 +82,86 @@ class Coverage(unittest.TestCase):
         self.write(STRINGS, "changed")
         with self.assertRaisesRegex(ValueError, "Localizable"):
             self.plan()
+
+    def catalog(self, *languages, text="New", **changes):
+        item = {"stringUnit": {"state": "translated", "value": text}}
+        data = dict(sourceLanguage="en", version="1.0",
+                    strings={"Label": {"localizations": dict.fromkeys(languages, item)}})
+        return json.dumps(dict(data, **changes))
+
+    def catalog_fixture(self):
+        self.register([NEW, STRINGS, INVENTORY])
+        self.write(NEW, 'Text("Label", tableName: "Inventory")')
+        self.write(INVENTORY, self.catalog("de", "ja"))
+        self.write("scripts/acceptance/other/TEST_MAPPING", self.mapping([STRINGS, PICKER], ["existing"]))
+        self.write("scripts/acceptance/other/build.sh", "test other")
+
+    def test_named_table_preserves_all_owner_cases_and_other_independent_triggers(self):
+        self.catalog_fixture()
+        # The first introduction can affect existing language and fallback lookups.
+        both = {"pausing": ["pause", "resume"], "other": ["existing"]}
+        self.assertEqual(self.plan()["suites"], both)
+        self.base = self.git("rev-parse", "HEAD")
+        self.write(INVENTORY, self.catalog("ja", "de", text="Changed"))
+        plan = self.plan()
+        self.assertEqual(plan["suites"], {"pausing": ["pause", "resume"]})
+        self.assertEqual(plan["files"], [INVENTORY])
+        self.assertIn("@release/pausing", local.review_items(plan))
+        self.write(PICKER, "picker change")
+        self.assertEqual(self.plan()["suites"], {**both, "scan-folders": ["add-folder"]})
+        self.write(PICKER, "original picker")
+        self.write("scripts/acceptance/other/Fixture.swift", "new fixture")
+        self.assertEqual(self.plan()["suites"], both)
+        self.base = self.git("rev-parse", "HEAD")
+        self.write(STRINGS, self.catalog("de", "ja"))
+        self.assertEqual(self.plan()["suites"], both)
+
+    def test_language_schema_removal_and_duplicate_table_fields_cannot_narrow_coverage(self):
+        self.catalog_fixture()
+        self.base = self.commit()
+        for content in [self.catalog("de"), self.catalog("de", "ja", "ko"),
+                        self.catalog("de", "ja", sourceLanguage="fr"),
+                        self.catalog("de", "ja", version="2.0"), self.catalog("de", "ja", newField=True),
+                        self.catalog(strings={"Label": {"localizations": {"ja": {}, "de": {}}}})]:
+            with self.subTest(content=content):
+                self.write(INVENTORY, content)
+                self.assertEqual(set(self.plan()["suites"]), {"pausing", "other"})
+        for content in ['{"strings": {}, "strings": {}}', '{"strings":{"Label":{"de":1,"de":2}}}',
+                        '{"strings": NaN}', '{"strings":']:
+            with self.subTest(content=content), self.assertRaises(ValueError):
+                self.write(INVENTORY, content)
+                self.plan()
+        (self.root / INVENTORY).unlink()
+        self.assertEqual(set(self.plan()["suites"]), {"pausing", "other"})
+        (self.root / INVENTORY).symlink_to("Localizable.xcstrings")
+        with self.assertRaisesRegex(ValueError, "regular string catalog"):
+            self.plan()
+
+    def test_catalog_selection_reads_the_two_git_trees_even_without_working_files(self):
+        self.catalog_fixture()
+        self.base = self.commit()
+        self.write(INVENTORY, self.catalog("de", "ja", text="Translated"))
+        head = self.commit()
+        with tempfile.TemporaryDirectory() as other:
+            self.git("clone", "-q", "--no-checkout", "--local", ".", other)
+            self.assertFalse((Path(other) / INVENTORY).exists())
+            self.write(INVENTORY, "uncommitted")
+            p = gate.plan(gate.Tree(self.root, self.base), gate.Tree(other, head), [INVENTORY])
+            self.assertEqual(p["suites"], {"pausing": ["pause", "resume"]})
+
+    def test_catalog_checks_require_policy_review_including_unchanged_callers(self):
+        for path in gate.CATALOG_CHECKS:
+            self.write(path, "original " + path)
+        self.base = self.commit()
+        for index, file in enumerate(sorted(gate.CATALOG_CHECKS)):
+            self.write(file, f"change {index} in {file}")
+            scoped = self.plan()
+            self.assertEqual(scoped["policy"], [file])
+            text = local.packet("localization checks", scoped, gate.Tree(self.root, self.base),
+                                gate.Tree(self.root, "HEAD"))
+            for path in gate.CATALOG_CHECKS:
+                self.assertIn((self.root / path).read_text(), text)
+            self.base = self.git("rev-parse", "HEAD")
 
     def test_cargo_data_embedded_in_the_program_counts_as_a_shipped_input(self):
         self.write("LinuxCLI/src/main.rs", 'const DATA: &[u8] = include_bytes!("../data/defaults.bin");')

@@ -1,6 +1,6 @@
 import Foundation
 
-/// What an installed app is built with — the runtime that draws its windows.
+/// What the installed application is built with. Individual windows can mix UI technologies.
 ///
 /// This is a *different axis* from how an app updates itself. A Sparkle app can be
 /// AppKit or Electron; an App Store app can be Catalyst or SwiftUI. `InstalledApp`
@@ -35,6 +35,10 @@ public enum AppRuntime: String, Sendable, Hashable, CaseIterable, Codable {
     /// A Go app built with Wails (wails.io), showing its interface in the system
     /// WebView. Decided, like MyGo, by the module list Go records in the binary.
     case wails
+    /// Go desktop frameworks identified by their module and linked UI entry point.
+    case nsgo
+    case fyne
+    case gio
     /// A Rust app drawing its interface with GPUI, the GPU-accelerated UI framework
     /// Zed is built on — Zed itself, and the apps built on GPUI's crates.
     case gpui
@@ -120,10 +124,8 @@ public enum AppRuntimeDetector {
     /// Production always passes `MachOImports.linkedLibraries(at:)`.
     public typealias LibraryReader = (URL) -> Set<String>?
 
-    /// Whether a bundle's executable actually carries the Tauri framework crate —
-    /// the one rule here that needs the *contents* of a binary rather than its
-    /// header. Injected for the same reason as `LibraryReader`; production passes
-    /// `RuntimeVersion.carriesTauriCrate(bundleAt:)`.
+    /// Additional version evidence for a cargo-bundle Tauri executable
+    /// with confirmed core locations but no window-runtime candidate.
     public typealias TauriProof = (URL) -> Bool
 
     /// The Go module list of an executable, nil for one Go did not link. Injected
@@ -147,32 +149,48 @@ public enum AppRuntimeDetector {
     /// Only these strings are needed to classify the runtime. A crate
     /// marker, including its suffix, can straddle two reads.
     enum BinaryMarker: String, CaseIterable {
-        case gpui, egui
+        case gpui, egui, tauri
+        case tauriWry = "tauri-runtime-wry"
         case nshCore = "nsh-core"
         case nshPlatform = "nsh-platform-macos"
 
         case bloodWindow = "BloodUiWindowDidFailToEnterFullScreenNotification"
         case bloodRuntime = "BLOOD_BACKTRACE"
 
-        static let overlap = allCases.map { "/\($0.rawValue)/src/".utf8.count }.max()!
+        // Keep a whole macOS path plus its NUL delimiter across chunk boundaries.
+        static let overlap = Int(PATH_MAX) + 1
 
         static func found(in bytes: UnsafeRawBufferPointer) -> Set<BinaryMarker> {
-            Set(allCases.filter { marker in
+            found(in: bytes, carried: 0)
+        }
+
+        private static func found(in bytes: UnsafeRawBufferPointer, carried: Int) -> Set<BinaryMarker> {
+            guard let base = bytes.baseAddress else { return [] }
+            // Every accepted crate path ends here. Reject a non-Rust window
+            // once instead of searching it separately for every crate name.
+            let suffix = Array(".rs\0".utf8)
+            let hasSource = memmem(base, bytes.count, suffix, suffix.count) != nil
+            return Set(allCases.filter { marker in
                 switch marker {
                 case .bloodWindow, .bloodRuntime:
                     let needle = Array((marker.rawValue + "\0").utf8)
-                    guard let base = bytes.baseAddress else { return false }
                     return memmem(base, bytes.count, needle, needle.count) != nil
-                default: return containsCratePath(bytes, marker.rawValue)
+                default: return hasSource && containsCratePath(bytes, marker.rawValue, carried: carried)
                 }
             })
         }
 
         static func read(at url: URL, section: MachOImports.FileRange) -> Set<BinaryMarker>? {
+            guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
+            defer { try? file.close() }
+            return read(from: file, section: section)
+        }
+
+        static func read(from file: FileHandle, section: MachOImports.FileRange) -> Set<BinaryMarker>? {
             guard section.offset > 0, section.size <= cstringLimit else { return nil }
             var matches: Set<BinaryMarker> = []
-            let complete = ExecutableBytes.readSection(section, of: url, overlap: overlap) { bytes, _ in
-                matches.formUnion(found(in: bytes))
+            let complete = ExecutableBytes.readSection(section, from: file, overlap: overlap) { bytes, carried in
+                matches.formUnion(found(in: bytes, carried: carried))
             }
             return complete ? matches : nil
         }
@@ -197,7 +215,8 @@ public enum AppRuntimeDetector {
     }
 
     /// Rust string literals, including the standalone NSH entry assertion,
-    /// live in __TEXT,__const rather than the C-string table.
+    /// live in __TEXT,__const rather than the C-string table. Tests may supply
+    /// an additional filter. Production always checks the actual image.
     public typealias ConstantReader = (URL) -> Data?
 
     public static func constants(at url: URL) -> Data? {
@@ -205,6 +224,41 @@ public enum AppRuntimeDetector {
               let section = commands.section("__TEXT", "__const"),
               section.range.offset > 0, section.range.size <= cstringLimit else { return nil }
         return CLIRuntimeDetector.readBytes(url, section.range.offset, Int(section.range.size))
+    }
+
+    enum RustConstant: String {
+        case gpui = "gpui::app::"
+        case egui = "egui::context"
+        case nsh = "run_app must be called on the main thread"
+    }
+
+    /// Rust binaries may embed tens of MiB of assets in this section. Search
+    /// only the bounded prefix, without mapping the file or allocating a copy
+    /// of the entire section. A missing match never proves framework identity.
+    static func containsConstant(at url: URL, section: MachOImports.FileRange, value: RustConstant) -> Bool {
+        guard let file = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? file.close() }
+        return containsConstant(in: file, section: section, value: value)
+    }
+
+    static func containsConstant(in file: FileHandle, section: MachOImports.FileRange, value: RustConstant) -> Bool {
+        // NSH's standalone entry also controls update discovery. Keep its
+        // existing refusal of oversized sections.
+        guard value != .nsh || section.size <= cstringLimit else { return false }
+        let needle = Array(value.rawValue.utf8)
+        guard section.offset > 0, section.size >= needle.count else { return false }
+        guard let end = try? file.seekToEnd(), section.offset <= end, section.size <= end - section.offset,
+              (try? file.seek(toOffset: section.offset)) != nil else { return false }
+        var found = false
+        let size = Int(min(section.size, cstringLimit))
+        let ok = ExecutableBytes.forEachChunk(
+            ofDescriptor: file.fileDescriptor, overlap: needle.count - 1,
+            chunkSize: min(size, ExecutableBytes.sectionChunkSize), length: size
+        ) { bytes, _, _ in
+            found = memmem(bytes.baseAddress!, bytes.count, needle, needle.count) != nil
+            return !found
+        }
+        return ok && found
     }
 
     /// Everything one read of a bundle can say about how it was built.
@@ -234,11 +288,11 @@ public enum AppRuntimeDetector {
         bundleAt bundleURL: URL,
         isiOSAppOnMac: Bool,
         infoPlist: [String: Any],
-        linkedLibraries: LibraryReader = { MachOImports.linkedLibraries(at: $0) },
-        carriesTauriCrate: TauriProof = RuntimeVersion.carriesTauriCrate(bundleAt:),
-        goBuildInfo: GoBuildInfoReader = { GoBuildInfo.read(at: $0) },
-        cstrings: CStringReader = { AppRuntimeDetector.cstrings(at: $0) },
-        constants: ConstantReader = { AppRuntimeDetector.constants(at: $0) }
+        linkedLibraries: LibraryReader? = nil,
+        carriesTauriCrate: TauriProof? = nil,
+        goBuildInfo: GoBuildInfoReader? = nil,
+        cstrings: CStringReader? = nil,
+        constants: ConstantReader? = nil
     ) -> AppRuntime? {
         read(bundleAt: bundleURL, isiOSAppOnMac: isiOSAppOnMac,
              infoPlist: infoPlist, linkedLibraries: linkedLibraries,
@@ -246,9 +300,8 @@ public enum AppRuntimeDetector {
              cstrings: cstrings, constants: constants).runtime
     }
 
-    /// Both facts from a single pass. The executable's load commands are read at
-    /// most once here — the scan calls this for every app on the machine, and the
-    /// runtime and the framework set are two questions about the same list.
+    /// Share the scan's load commands for the badge and framework set.
+    /// Rust candidates revalidate their evidence on one open image.
     ///
     /// - Parameter followingNestedBundle: whether a verified desktop
     ///   launcher may use its explicitly paired interface. Never recursive.
@@ -256,29 +309,34 @@ public enum AppRuntimeDetector {
         bundleAt bundleURL: URL,
         isiOSAppOnMac: Bool,
         infoPlist: [String: Any],
-        linkedLibraries: LibraryReader = { MachOImports.linkedLibraries(at: $0) },
-        carriesTauriCrate: TauriProof = RuntimeVersion.carriesTauriCrate(bundleAt:),
-        goBuildInfo: GoBuildInfoReader = { GoBuildInfo.read(at: $0) },
-        cstrings: CStringReader = { AppRuntimeDetector.cstrings(at: $0) },
-        constants: ConstantReader = { AppRuntimeDetector.constants(at: $0) },
+        linkedLibraries: LibraryReader? = nil,
+        carriesTauriCrate: TauriProof? = nil,
+        goBuildInfo: GoBuildInfoReader? = nil,
+        cstrings: CStringReader? = nil,
+        constants: ConstantReader? = nil,
         followingNestedBundle: Bool = true
     ) -> Reading {
-        read(bundleAt: bundleURL, isiOSAppOnMac: isiOSAppOnMac, infoPlist: infoPlist,
-             linkedLibraries: linkedLibraries, carriesTauriCrate: carriesTauriCrate,
-             goBuildInfo: goBuildInfo, markers: { cstrings($0)?.withUnsafeBytes(BinaryMarker.found) },
-             constants: constants, followingNestedBundle: followingNestedBundle)
+        let images = Images()
+        let result = read(bundleAt: bundleURL, isiOSAppOnMac: isiOSAppOnMac, infoPlist: infoPlist,
+                          images: images, linkedLibraries: linkedLibraries ?? images.linkedLibraries,
+                          carriesTauriCrate: carriesTauriCrate, goBuildInfo: goBuildInfo ?? images.goBuildInfo,
+                          markers: { url in
+                              if let cstrings { return cstrings(url)?.withUnsafeBytes(BinaryMarker.found) }
+                              return images.markers(at: url)
+                          }, constants: constants, followingNestedBundle: followingNestedBundle)
+        return images.validated(result)
     }
 
     static func read(
         bundleAt bundleURL: URL,
         isiOSAppOnMac: Bool,
         infoPlist: [String: Any],
+        images: Images,
         linkedLibraries: LibraryReader,
-        carriesTauriCrate: TauriProof = RuntimeVersion.carriesTauriCrate(bundleAt:),
+        carriesTauriCrate: TauriProof? = nil,
         goBuildInfo: GoBuildInfoReader,
         markers: (URL) -> Set<BinaryMarker>?,
-        constants: ConstantReader = { AppRuntimeDetector.constants(at: $0) },
-        commands: (URL) -> MachOImports.LoadCommands? = MachOImports.loadCommands(at:),
+        constants: ConstantReader? = nil,
         followingNestedBundle: Bool = true
     ) -> Reading {
         // A wrapped iOS app has no `Contents/` at all, so every rule below would
@@ -312,6 +370,7 @@ public enum AppRuntimeDetector {
         // own — an Electron app's shell links AppKit like any other — because the
         // read costs about 0.2ms and asking twice would cost more.
         let executable = executableURL(bundleAt: bundleURL, infoPlist: infoPlist, fm: fm)
+        let image = executable.flatMap(images.image)
         let libraries = executable.flatMap(linkedLibraries)
         let frameworks = libraries.map(Self.frameworks(in:)) ?? []
         func reading(_ runtime: AppRuntime?) -> Reading {
@@ -320,14 +379,14 @@ public enum AppRuntimeDetector {
 
         if followingNestedBundle,
            let interface = DesktopBundle.delegatedInterface(
-            in: contents, info: infoPlist, linkedLibraries: linkedLibraries) {
+            in: contents, info: infoPlist, linkedLibraries: linkedLibraries, images: images) {
             return Reading(runtime: .electron, frameworks: Self.frameworks(in: interface.libraries),
                            binary: interface.executable)
         }
 
         // Keep Chromium as a component when the entry belongs to a Qt app.
         let engine = DesktopBundle(contents: contents, info: infoPlist, frameworks: frameworkNames,
-                                   executable: executable, libraries: libraries)?.engine(commands: commands)?.runtime
+                                   executable: executable, libraries: libraries)?.engine(images: images)?.runtime
         if engine == .electron { return reading(.electron) }
 
         if frameworkNames.contains("FlutterMacOS.framework") { return reading(.flutter) }
@@ -379,117 +438,43 @@ public enum AppRuntimeDetector {
         // `mygo build` forces `CGO_ENABLED=0`, but an app built with a plain
         // `go build` and cgo on may pull in a dependency that links AppKit,
         // without being any less MyGo — and the native rule would claim it first.
-        if let executable, let modules = goBuildInfo(executable) {
-            if modules.module(myGoModule) != nil { return reading(.mygo) }
-            // Wails, from the same list and for the same reason: its interface is
-            // the system WebView, which the native rule below would claim.
-            if wailsModules.contains(where: { modules.module($0) != nil }) { return reading(.wails) }
+        if let executable, let modules = goBuildInfo(executable),
+           let runtime = goRuntime(modules, image: image) {
+            return reading(runtime)
         }
 
-        // GPUI and egui, from the paths of their source files that Rust leaves in
-        // the executable's C-string table for panic messages:
-        // `…/crates/gpui/src/app.rs`, `…/gpui-pre-0.3.6/src/…`, `…/egui-0.36.2/src/…`.
-        // Neither ships anything beside the binary, and neither leaves a plist
-        // fingerprint — Zed and Reviu carry tauri-bundler's pair, Herdr, Waku and
-        // every egui app here do not — so the binary is the only evidence there is.
-        //
-        // Only `__TEXT,__cstring` is read, not the file, and that is a measurement:
-        // across the 145 bundles here that reach this line, walking every
-        // executable end to end read 7.5 GB in 11.9 s; their C-string tables are
-        // 58.5 MB, read and searched in about 85 ms beyond the load-command parse
-        // the scan already does, against a 1.6 s release scan. All 18 GPUI and egui
-        // apps had the paths in that section, so the narrower read misses none of
-        // them. GPUI before egui: an app is not expected to carry both, and a GPUI
-        // app is the one shape here that also embeds a renamed wry for web content.
+        // A C string selects a candidate, never a Rust framework. Source
+        // browsers can carry paths, crate versions and even example type names.
         if let executable, let matches = markers(executable) {
-            // NSH, before GPUI because one of its two runners is a GPUI app.
-            // `nsh package` copies a prebuilt runner in as the executable and puts
-            // the app beside it in `Resources/nsh/`: `app.json` always, and
-            // `bundle.nshc` (the compiled TSX) — always in 0.1.1, but skipped for a
-            // pure-Rust app by the packager on nsh's main branch — so the first is
-            // the one looked for. Apps packaged with nsh 0.1.1 for both
-            // targets, and one with a Rust crate of its own, all carry it, and all
-            // three binaries carry `nsh-core`'s source path — workspace-relative
-            // in the AppKit runner (`crates/nsh-core/src/…`), absolute in the
-            // GPUI one and in a runner built from source.
-            //
-            // A native Rust executable can call NSH's run_app directly without
-            // using its packager (sysmon 0.1.6, OmaSend 0.2.2). Require the
-            // macOS backend and run_app's dedicated panic text in that case.
-            // AppView embedding can link the core and backend too; those paths
-            // alone do not prove use of the standalone entry point. Its Rust
-            // panic text is in __TEXT,__const, read only after the crate checks.
-            if matches.contains(.nshCore),
-               (fm.fileExists(atPath: contents.appendingPathComponent("Resources/nsh/app.json").path)
-                || (matches.contains(.nshPlatform)
-                    && constants(executable)?.range(of: Data("run_app must be called on the main thread".utf8)) != nil)) {
+            let crates = RustSourceLocations.confirmed(in: image, candidates: matches, constants: constants) { image in
+                // Older cargo-bundle packages can lack window-runtime paths.
+                // The current image must already have versioned core locations.
+                // A separate version lookup can only veto that proof.
+                infoPlist["LSRequiresCarbon"] as? Bool == true
+                    && infoPlist["CSResourcesFileMapped"] as? Bool == true
+                    && MachOImports.links(libraries, framework: "WebKit")
+                    && (carriesTauriCrate?(bundleURL) ?? (RuntimeVersion.read(
+                        .tauri, bundleAt: bundleURL, scanningBinaries: true, pinned: image) != nil))
+            }
+            // The packaged runner has an app.json, even for a Rust app
+            // without compiled TSX. The standalone runner also needs the
+            // macOS backend and its specific run_app assertion.
+            if crates.contains(.nshCore),
+               crates.contains(.nshPlatform)
+                || fm.fileExists(atPath: contents.appendingPathComponent("Resources/nsh/app.json").path) {
                 return reading(.nsh)
             }
-            if matches.contains(.gpui) { return reading(.gpui) }
-            if matches.contains(.egui) { return reading(.egui) }
+            if crates.contains(.tauri), MachOImports.links(libraries, framework: "WebKit") {
+                return reading(.tauri)
+            }
+            if crates.isSuperset(of: [.gpui, .egui]) { return reading(nil) }
+            if crates.contains(.gpui) { return reading(.gpui) }
+            if crates.contains(.egui) { return reading(.egui) }
             // Blood 0.0.25 pkg/ui/mac/shell_mac.m and the compiler runtime.
             // A Blood library alone says nothing about the windowing stack.
             if frameworks.contains(.appKit), matches.isSuperset(of: [.bloodWindow, .bloodRuntime]) {
                 return reading(.blood)
             }
-        }
-
-        // Tauri — the one case decided by reading a binary's *contents*, and the
-        // reason is worth stating because the cheaper rule was tried first and
-        // broke.
-        //
-        // Tauri bundles nothing distinctive. Its frontend is compiled into the
-        // binary and it draws into the system WebView, so there is no framework to
-        // find. What its packager DOES leave is a plist fingerprint: tauri-bundler
-        // (via cargo-bundle) writes the legacy pair `LSRequiresCarbon` +
-        // `CSResourcesFileMapped`, which essentially nothing else still emits.
-        //
-        // That pair says "cargo-bundle", not "Tauri" — Warp and Zed are cargo-
-        // bundled Rust apps with their own renderers and carry it too. Adding "and
-        // links WebKit" separated those two and looked sufficient, on the reasoning
-        // that a Tauri app must link WebKit to have a window at all. It is not
-        // sufficient, and the counterexample was already installed: Longbridge
-        // draws with GPUI — the same renderer as Zed, pulled from the same repo —
-        // and embeds a renamed wry fork (`lb-wry-0.53.3`) for incidental web
-        // content. Cargo-bundled, links WebKit, contains not one occurrence of the
-        // string "tauri". It read as Tauri for exactly as long as the WebKit rule
-        // stood. See issue #206.
-        //
-        // So the plist pair plus WebKit is kept as a *filter*, not a verdict: it
-        // costs two dictionary lookups, and across the ~145 bundles in
-        // `/Applications` and `~/Applications` here it admits six. Those six pay
-        // for the proof — the `tauri-<semver>` Cargo path Rust bakes into the
-        // binary, which is positive evidence and yields the version besides.
-        //
-        // Six candidates is 471 MiB of executable. Five stop when the needle is
-        // found, which is later in each file than "early" suggests — measured
-        // first-match offsets are 34%, 52%, 63%, 66% and 86% of the way in — and
-        // only Longbridge's 261 MiB is walked end to end, to prove absence.
-        // Whole-library sweep in a release build: 0.50s, against 0.05s for a second
-        // sweep once everything is remembered. I/O is not the cost — the same
-        // machine reads a cold 795 MB binary in 0.169s — the byte search is, which
-        // is also why a debug build takes 104s for that sweep and a release build
-        // half a second.
-        //
-        // "A second sweep" used to mean only a second sweep in the same
-        // process. Since `TauriProofStore`, the verdict this walk reaches is
-        // also written to disk, so the process reading it back does not have
-        // to be the one that paid for it: the menu-bar app's first scan after
-        // an update, and every `duo list` after that, share one walk instead
-        // of each starting cold.
-        //
-        // The residual risk moved rather than vanished, and it moved to the safer
-        // side: an app now reads as native when its binary keeps no `tauri-` crate
-        // path — or when that binary could not be read at this moment, since the
-        // proof cannot tell a caller "I don't know". Either beats an unrelated app
-        // reading as Tauri, and both are labels: nothing routes on this value.
-        // `RuntimeVersion.carriesTauriCrate` lists the two binary shapes that can
-        // hide the path even when the read succeeds.
-        if infoPlist["LSRequiresCarbon"] as? Bool == true,
-           infoPlist["CSResourcesFileMapped"] as? Bool == true,
-           MachOImports.links(libraries, framework: "WebKit"),
-           carriesTauriCrate(bundleURL) {
-            return reading(.tauri)
         }
 
         // Mac Catalyst and native, both read off the load commands in hand.
@@ -529,11 +514,8 @@ public enum AppRuntimeDetector {
         // It cannot recurse. The sibling is a file, not a bundle, so nothing
         // re-enters `read`; the guard against the declared executable's own path
         // means no binary is read twice; and only the link-based rules are retried,
-        // never the Tauri proof — that one is a whole-binary byte search, the one
-        // read in this file measured in hundreds of milliseconds rather than
-        // fractions of one, and a launcher stub is not what it was budgeted for. A
-        // Tauri app hiding behind a stub therefore reads as native, which is the
-        // direction this file already fails in.
+        // never the Rust records. A launcher’s sibling need not be responsible
+        // for the UI. Keep that fallback limited to its system links.
         //
         // Cost is a `stat` for the bundles that would otherwise have gone
         // unlabelled — 4 of 161 on one machine here, 3 of 60 on another — and one
@@ -649,10 +631,11 @@ public enum AppRuntimeDetector {
     /// Only a proven delegate owns the interface version. The enclosing
     /// bundle retains all update metadata.
     public static func interfaceBundle(at bundleURL: URL) -> URL {
+        let images = Images()
         let contents = bundleURL.appendingPathComponent("Contents")
         guard let info = NSDictionary(contentsOf: contents.appendingPathComponent("Info.plist")) as? [String: Any],
               let delegate = DesktopBundle.delegatedInterface(
-                in: contents, info: info, linkedLibraries: { MachOImports.linkedLibraries(at: $0) })
+                in: contents, info: info, linkedLibraries: images.linkedLibraries, images: images)
         else { return bundleURL }
         return delegate.contents.deletingLastPathComponent()
     }
@@ -767,30 +750,80 @@ public enum AppRuntimeDetector {
         return false
     }
 
-    /// Whether `strings` holds a source path of the crate `name` — `/<name>/src/`
-    /// (a workspace or git checkout) or `/<name>-` (crates.io, with its version, or
-    /// a crate of the same family such as `gpui-pre`). The leading slash is what
-    /// keeps an app's own `herdr-gpui` crate from counting.
-    static func containsCratePath(_ strings: Data, _ name: String) -> Bool {
-        strings.withUnsafeBytes { containsCratePath($0, name) }
+    /// Rust panic locations identify a workspace crate or its versioned Cargo
+    /// directory immediately above src/. A name prefix alone also matches assets,
+    /// checkout directories and unrelated crates such as gpui-demo.
+    static func containsCratePath(_ strings: Data, _ name: String, source: String = "") -> Bool {
+        strings.withUnsafeBytes { containsCratePath($0, name, source: source) }
     }
 
-    private static func containsCratePath(_ raw: UnsafeRawBufferPointer, _ name: String) -> Bool {
-        let needle = Array("/\(name)".utf8)
-        let source = Array("/src/".utf8)
-        let dash = UInt8(ascii: "-")
-        guard let base = raw.baseAddress else { return false }
+    static func containsCratePath(
+        _ raw: UnsafeRawBufferPointer, _ name: String, source: String = "", carried: Int = 0
+    ) -> Bool {
+        crateSource(raw, name, source: source, carried: carried) != nil
+    }
+
+    struct CrateSource {
+        let file: String
+        let version: String?
+    }
+
+    static func crateSource(
+        _ raw: UnsafeRawBufferPointer, _ name: String, source: String = "", carried: Int = 0
+    ) -> CrateSource? {
+        let needle = Array(name.utf8)
+        guard let base = raw.baseAddress else { return nil }
         var offset = 0
         while offset < raw.count,
               let hit = memmem(base + offset, raw.count - offset, needle, needle.count) {
             let start = base.distance(to: UnsafeRawPointer(hit))
-            let after = start + needle.count
-            if after < raw.count, raw[after] == dash { return true }
-            if after + source.count <= raw.count,
-               source.indices.allSatisfy({ raw[after + $0] == source[$0] }) { return true }
-            offset = start + 1
+            offset = start + needle.count
+            // Cargo also emits workspace-relative paths at the start of a C string.
+            guard start == 0 || raw[start - 1] == 0 || raw[start - 1] == UInt8(ascii: "/") else { continue }
+            let limit = Int(PATH_MAX)
+            let lower = max(0, start - limit)
+            let upper = min(raw.count, start + limit)
+            guard let end = raw[offset..<upper].firstIndex(of: 0),
+                  let slash = raw[offset..<end].firstIndex(of: UInt8(ascii: "/")) else { continue }
+            let begin = raw[lower..<start].lastIndex(of: 0).map { $0 + 1 } ?? lower
+            // The beginning of a carried window may still be part of a URL.
+            guard (begin > 0 || carried == 0), end - begin < limit else { continue }
+            let prefix = String(decoding: raw[begin..<start], as: UTF8.self)
+            guard !prefix.hasPrefix("//"), !prefix.contains(":"),
+                  !prefix.contains(/[\s="'(<\[\x60]\/\//) else { continue }
+            let suffix = String(decoding: raw[offset..<slash], as: UTF8.self)
+            var version = suffix[...]
+            if name == "gpui" {
+                for fork in ["-pre", "-fast"] where suffix == fork || suffix.hasPrefix(fork + "-") {
+                    version = suffix.dropFirst(fork.count)
+                }
+            }
+            // Repeated separators inside a local path, including just before
+            // src, are preserved in rustc panic locations.
+            var file = String(decoding: raw[slash..<end], as: UTF8.self)
+                .replacing(/\/{2,}/, with: "/")[...]
+            var registryVersion: String?
+            if version.wholeMatch(of: /-[0-9a-f]{16}/) != nil {
+                // Cargo git dependencies can be workspace roots themselves.
+                // Require the checkout directory and revision, not just a hex suffix.
+                guard prefix.replacing(/\/{2,}/, with: "/").hasSuffix("/git/checkouts/"),
+                      let revision = file.prefixMatch(of: /\/[0-9a-f]{7,40}\//) else { continue }
+                file = file.dropFirst(revision.0.count - 1)
+            } else if !version.isEmpty {
+                guard version.wholeMatch(of: /-[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?/) != nil else { continue }
+                registryVersion = String(version.dropFirst())
+            }
+            let expected = "/src/" + source
+            // Only the nearest src/ can own this file. For example, a
+            // vendored tauri-runtime-wry below tauri/src/ is not Tauri core.
+            // Count aliases of the same source as one file.
+            guard file.hasPrefix("/src/"), file.hasSuffix(".rs"),
+                  !file.dropFirst(4).contains("/src/"), !file.contains("/../") else { continue }
+            let normalized = "/" + file.split(separator: "/").filter { $0 != "." }.joined(separator: "/")
+            guard expected.hasSuffix("/") ? normalized.hasPrefix(expected) : normalized == expected else { continue }
+            return CrateSource(file: normalized, version: registryVersion)
         }
-        return false
+        return nil
     }
 
     private static func isQtComponent(_ name: String) -> Bool {

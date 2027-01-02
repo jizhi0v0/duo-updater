@@ -11,8 +11,8 @@ import DuoUpdaterCore
 /// single path in a 24-unit box filled with the runtime's hue. Chromium's disc,
 /// MyGo's ring-in-a-square and NSH's arch-over-a-dot are drawn from geometry
 /// here from their published geometry. The rest take SF
-/// Symbols: a bolt for GPUI and a lettered square for egui, which have no mark
-/// of their own, and for Wails, whose mark does not survive 12pt; a steaming cup for Java, which has no usable mark; and for the three
+/// Symbols, including lettered squares for egui, Wails, NSGo, Fyne and Gio,
+/// a bolt for GPUI, a drop for Blood, a steaming cup for Java and for the three
 /// Apple-platform cases a device silhouette — a tablet and phone for Catalyst, a
 /// phone for an iOS app, the Apple logo for native.
 struct RuntimeTag: View {
@@ -224,6 +224,9 @@ struct RuntimeTag: View {
         case .tauri:     return .orange
         case .mygo:      return .pink
         case .wails:     return .red
+        case .nsgo:      return .indigo
+        case .fyne:      return .purple
+        case .gio:       return .teal
         case .gpui:      return .blue
         case .egui:      return .orange
         case .blood:     return .red
@@ -249,6 +252,9 @@ struct RuntimeTag: View {
         case .tauri:     return "Tauri"
         case .mygo:      return "MyGo"
         case .wails:     return "Wails"
+        case .nsgo:      return "NSGo"
+        case .fyne:      return "Fyne"
+        case .gio:       return "Gio"
         case .gpui:      return "GPUI"
         case .egui:      return "egui"
         case .blood:     return "Blood"
@@ -270,7 +276,7 @@ struct RuntimeTag: View {
         String(localized: "\(displayName(runtime)) — click for details")
     }
 
-    /// The stand-in for the seven runtimes that have no usable vendor mark. Nil for the
+    /// The stand-in for runtimes without a vendor mark here. Nil for the
     /// rest, which draw their own artwork.
     static func symbol(_ runtime: AppRuntime) -> String? {
         switch runtime {
@@ -282,6 +288,9 @@ struct RuntimeTag: View {
         case .egui:      return "e.square.fill"
         case .blood:     return "drop.fill"
         case .wails:     return "w.square.fill"   // its logo is illegible at 12pt; see RuntimeArtwork
+        case .nsgo:      return "n.square.fill"
+        case .fyne:      return "f.square.fill"
+        case .gio:       return "g.square.fill"
         case .electron, .tauri, .mygo, .nsh, .flutter, .qt, .chromium, .reactNative: return nil
         }
     }
@@ -346,7 +355,10 @@ struct RuntimeTag: View {
         case .tauri:     return String(localized: "Built with Tauri — a Rust app drawing into the system WebView.")
         case .mygo:      return String(localized: "Built with MyGo — a Go app showing its interface in the system WebView or drawing it itself.")
         case .wails:     return String(localized: "Built with Wails — a Go app showing its interface in the system WebView.")
-        case .gpui:      return String(localized: "Built with GPUI — the Rust framework Zed is built on, drawing every pixel itself on the GPU.")
+        case .nsgo:      return String(localized: "Built with NSGo.")
+        case .fyne:      return String(localized: "Built with Fyne.")
+        case .gio:       return String(localized: "Built with Gio.")
+        case .gpui:      return String(localized: "Built with GPUI — the Rust UI framework used by Zed.")
         case .egui:      return String(localized: "Built with egui — a Rust app drawing its own interface.")
         case .blood:     return String(localized: "Built with Blood’s native UI library.")
         case .nsh:       return String(localized: "Built with NSH — an interface written in Rust or TSX, run by a Rust engine and drawn with AppKit or GPUI.")
@@ -357,7 +369,7 @@ struct RuntimeTag: View {
         case .catalyst:  return String(localized: "An iPad app brought to the Mac with Mac Catalyst.")
         case .iOSApp:    return String(localized: "An iPhone or iPad app running on Apple silicon.")
         case .reactNative: return String(localized: "An iPhone or iPad app built with React Native, running on Apple silicon.")
-        case .native:    return String(localized: "A native Mac app — built straight on Apple's frameworks, not a cross-platform runtime.")
+        case .native:    return String(localized: "Links AppKit or SwiftUI. No more specific UI framework was identified.")
         }
     }
 }

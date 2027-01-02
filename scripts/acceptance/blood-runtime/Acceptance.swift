@@ -86,19 +86,75 @@ enum BloodRuntimeProbe {
         print("CASE sidebar-manager-refresh")
     }
 
+    static func checkGoRow(_ app: InstalledApp, runtime: AppRuntime, version: String?, feed: MyGoUpdateConfig) {
+        precondition(app.runtime == runtime)
+        let expected = runtime == .mygo ? feed : nil
+        precondition(app.myGoUpdate == expected && MyGoUpdateConfig.read(bundleAt: app.path) == expected)
+        for scan in [false, true] {
+            precondition(RuntimeVersion.read(runtime, bundleAt: app.path, scanningBinaries: scan) == version)
+        }
+    }
+
+    // Keep the old row open while replacing the executable with another build
+    // that still carries its module. A mere module lookup would keep its version.
+    static func checkGoReplacement(
+        _ first: InstalledApp, with next: InstalledApp, scanner: AppScanner,
+        runtime: AppRuntime, version: String, feed: MyGoUpdateConfig
+    ) throws {
+        let relative = "Contents/MacOS/blood"
+        let bin = first.path.appendingPathComponent(relative)
+        let replacement = next.path.appendingPathComponent(relative)
+        let original = bin.appendingPathExtension("original")
+        let staged = bin.appendingPathExtension("staged")
+        let modules = GoBuildInfo.read(at: bin)!
+        precondition(GoBuildInfo.read(at: replacement) == modules)
+        let winner: AppRuntime = runtime == .mygo ? .wails : .native
+        let newVersion = winner == .wails ? "2.17.8" : nil
+        checkGoRow(first, runtime: runtime, version: version, feed: feed)
+        try FileManager.default.copyItem(at: bin, to: original)
+        try FileManager.default.copyItem(at: replacement, to: staged)
+        precondition(rename(staged.path, bin.path) == 0)
+        // Exercise the cheap miss before a deep miss can seed the cache.
+        for scan in [false, true, false] {
+            precondition(RuntimeVersion.read(runtime, bundleAt: first.path, scanningBinaries: scan) == nil)
+        }
+        precondition(MyGoUpdateConfig.read(bundleAt: first.path) == nil)
+        for reader in [scanner, AppScanner(locations: [])] {
+            let refreshed = reader.scan(bundlesAt: [first.path])[0]
+            precondition(refreshed.bundleID == first.bundleID && refreshed.path == first.path)
+            precondition(first.runtime == runtime)
+            checkGoRow(refreshed, runtime: winner, version: newVersion, feed: feed)
+            precondition(RuntimeVersion.read(runtime, bundleAt: first.path, scanningBinaries: true) == nil)
+        }
+        precondition(rename(original.path, bin.path) == 0)
+        let restored = scanner.scan(bundlesAt: [first.path])[0]
+        precondition(restored.bundleID == first.bundleID && restored.path == first.path)
+        checkGoRow(restored, runtime: runtime, version: version, feed: feed)
+        if winner == .wails {
+            for scan in [false, true] {
+                precondition(RuntimeVersion.read(.wails, bundleAt: first.path, scanningBinaries: scan) == nil)
+            }
+        }
+    }
+
     static func exercise(home: URL) async throws {
         checkSidebarTools(home: home)
         let fixtures = Bundle.main.resourceURL!.appendingPathComponent("Fixtures")
         let fm = FileManager.default
         let scanner = AppScanner(locations: [home])
-        func sample(_ kind: String) throws -> InstalledApp {
-            let app = home.appendingPathComponent(kind + ".app")
+        func sample(_ kind: String, cargo: Bool = false) throws -> InstalledApp {
+            let name = kind + (cargo ? "Cargo" : "")
+            let app = home.appendingPathComponent(name + ".app")
             let contents = app.appendingPathComponent("Contents")
             let bin = contents.appendingPathComponent("MacOS")
             try fm.createDirectory(at: bin, withIntermediateDirectories: true)
-            let info = ["CFBundleIdentifier": "local.sample." + kind,
-                        "CFBundleName": kind, "CFBundleExecutable": "blood",
+            var info: [String: Any] = ["CFBundleIdentifier": "local.sample." + name,
+                        "CFBundleName": name, "CFBundleExecutable": "blood",
                         "CFBundlePackageType": "APPL", "CFBundleShortVersionString": "1.0.0"]
+            if cargo {
+                info["LSRequiresCarbon"] = true
+                info["CSResourcesFileMapped"] = true
+            }
             try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
                 .write(to: contents.appendingPathComponent("Info.plist"))
             let tar = Process()
@@ -107,13 +163,372 @@ enum BloodRuntimeProbe {
             try tar.run()
             tar.waitUntilExit()
             precondition(tar.terminationStatus == 0)
-            if kind == "nsh" {
+            if kind.hasPrefix("nsh") {
                 let resources = contents.appendingPathComponent("Resources/nsh")
                 try fm.createDirectory(at: resources, withIntermediateDirectories: true)
                 try Data("{}".utf8).write(to: resources.appendingPathComponent("app.json"))
             }
             return scanner.scan(bundlesAt: [app])[0]
         }
+        let frameworks: [(AppRuntime, String, String, String)] = [
+            (.nsgo, "NSGo", "0.8.0", "n.square.fill"),
+            (.fyne, "Fyne", "2.8.5", "f.square.fill"),
+            (.gio, "Gio", "0.10.3", "g.square.fill"),
+        ]
+        for (runtime, name, version, symbol) in frameworks {
+            let app = try sample(runtime.rawValue)
+            precondition(app.runtime == runtime && app.myGoUpdate == nil)
+            precondition(RuntimeVersion.read(runtime, bundleAt: app.path, scanningBinaries: false) == version)
+            precondition(RuntimeComposition.read(runtime, bundleAt: app.path).isEmpty)
+            precondition(AppFacet.groups[2].contains(.runtime(runtime)) && AppFacet.runtime(runtime).title == name)
+            precondition(RuntimeTag.help(runtime).contains(name) && RuntimeTag.clickHelp(runtime).contains(name))
+            precondition(RuntimeTag.symbol(runtime) == symbol)
+            let image = pixels(RuntimeTag(runtime: runtime, size: 64, interactive: false))
+            let ink = (0..<image.pixelsWide).reduce(0) { total, x in
+                total + (0..<image.pixelsHigh).filter { image.colorAt(x: x, y: $0)!.alphaComponent > 0.4 }.count
+            }
+            precondition(ink > 100)
+        }
+        print("CASE go-framework-badges")
+
+        let helper = try sample("moduleOnly")
+        let cross = try sample("cross")
+        let both = try sample("both")
+        precondition(helper.runtime == .native && both.runtime == .native)
+        precondition(cross.runtime == .wails && cross.myGoUpdate == nil)
+        precondition(RuntimeVersion.read(.wails, bundleAt: cross.path, scanningBinaries: false) == "2.17.8")
+        let owner = try sample("mygoLoop")
+        let feed = "https://example.org/app/update-darwin-arm64.json"
+        precondition(owner.runtime == .mygo && owner.myGoUpdate?.feed == feed)
+        precondition(MyGoUpdateConfig.read(bundleAt: owner.path)?.feed == feed)
+        for other in [cross, both, helper] {
+            precondition(other.myGoUpdate == nil && MyGoUpdateConfig.read(bundleAt: other.path) == nil)
+        }
+        for kind in ["fyneOnly", "gioOnly", "nsgoEntry", "fyneEntry", "gioEntry", "noLoop", "dual", "v3Both"] {
+            let app = try sample(kind)
+            precondition(app.runtime == .native && app.myGoUpdate == nil, kind)
+            precondition(MyGoUpdateConfig.read(bundleAt: app.path) == nil, kind)
+        }
+        for (kind, expected) in [("owned", AppRuntime.nsgo), ("v1", .wails), ("v3", .wails)] {
+            let app = try sample(kind)
+            precondition(app.runtime == expected && app.myGoUpdate == nil, kind)
+            precondition(MyGoUpdateConfig.read(bundleAt: app.path) == nil, kind)
+        }
+        print("CASE go-loop-conflicts")
+
+        for kind in ["v3Logger", "twoMajors"] {
+            let app = try sample(kind)
+            precondition(app.runtime == .wails && app.myGoUpdate == nil)
+            precondition(MyGoUpdateConfig.read(bundleAt: app.path) == nil)
+            let expected = kind == "v3Logger" ? "3.0.0-beta.24" : nil
+            for scan in [false, true] {
+                precondition(RuntimeVersion.read(.wails, bundleAt: app.path, scanningBinaries: scan) == expected)
+            }
+        }
+        print("CASE wails-entry-version")
+
+        let config = owner.myGoUpdate!
+        for kind in ["v2Direct", "v2DirectBoth"] {
+            let app = try sample(kind)
+            BloodAcceptance.checkEmbeddedFeed(in: app.path, config: config)
+            let direct = kind == "v2Direct"
+            checkGoRow(app, runtime: direct ? .wails : .native, version: direct ? "2.17.8" : nil, feed: config)
+            for scan in [false, true] {
+                precondition(RuntimeVersion.read(.mygo, bundleAt: app.path, scanningBinaries: scan) == nil)
+                if !direct {
+                    precondition(RuntimeVersion.read(.wails, bundleAt: app.path, scanningBinaries: scan) == nil)
+                }
+            }
+        }
+        print("CASE wails-direct-entry")
+
+        let replacements: [(String, String, AppRuntime, String)] = [
+            ("nsgo", "moduleOnly", .nsgo, "0.8.0"),
+            ("fyne", "fyneOnly", .fyne, "2.8.5"),
+            ("gio", "gioOnly", .gio, "0.10.3"),
+            ("mygoLoop", "cross", .mygo, "0.11.1"),
+            ("v3", "v3Both", .wails, "3.0.0-beta.24"),
+        ]
+        for (kind, other, runtime, version) in replacements {
+            try checkGoReplacement(sample(kind), with: sample(other), scanner: scanner,
+                                   runtime: runtime, version: version, feed: config)
+        }
+        print("CASE go-stale-detail")
+
+        let dual = try sample("dual")
+        try BloodAcceptance.goReplacement(home: home, first: both.path, second: dual.path, owner: owner.path)
+        print("CASE go-image-replacement")
+
+        let collision = try sample("collision")
+        let rust = try sample("rust"), painter = try sample("painter")
+        let pure = try sample("gpuiOnly")
+        let seam = try sample("seam"), pathOnly = try sample("pathOnly")
+        let docOnly = try sample("docOnly"), conflict = try sample("conflict")
+        precondition(seam.runtime == .gpui && pathOnly.runtime == .native)
+        let wrongImpl = try sample("wrongImpl")
+        precondition(wrongImpl.runtime == .native)
+        precondition(docOnly.runtime == .native && conflict.runtime == nil)
+        // The signed scanner and the on-demand detector must resolve the same
+        // entry, with and without chained rebases and with both crates present.
+        for (kind, expected) in [
+            ("rust", AppRuntime.gpui), ("seam", .gpui), ("mixed", .egui), ("oldData", .egui),
+            ("docOnly", .native),
+            ("badAddress", .native), ("badLength", .native), ("badColumn", .native),
+            ("badLine", .native), ("duplicate", .native)
+        ] {
+            let candidate = try sample(kind)
+            let direct = AppRuntimeDetector.detect(
+                bundleAt: candidate.path, isiOSAppOnMac: false, infoPlist: ["CFBundleExecutable": "blood"])
+            precondition(candidate.runtime == expected && direct == expected, kind)
+        }
+        print("CASE rust-compiler-locations")
+        func checkRust(_ kind: String, _ expected: AppRuntime, cargo: Bool = false) throws {
+            let candidate = try sample(kind, cargo: cargo)
+            let plist = try Data(contentsOf: candidate.path.appendingPathComponent("Contents/Info.plist"))
+            let info = try PropertyListSerialization.propertyList(from: plist, format: nil) as! [String: Any]
+            let direct = AppRuntimeDetector.detect(bundleAt: candidate.path, isiOSAppOnMac: false, infoPlist: info)
+            precondition(candidate.runtime == expected && direct == expected, "\(kind) cargo=\(cargo)")
+        }
+        try checkRust("gpuiOnly", .gpui)
+        try checkRust("foreignRecords", .native)
+        try checkRust("eguiDecoy", .egui)
+        for kind in ["fakeCore", "fakeBackend", "fakePlatform", "fakeNSHCore",
+                     "noKit", "tauriOnly", "backendOnly", "plainPair"] {
+            try checkRust(kind, .native)
+        }
+        print("CASE rust-location-ownership")
+
+        for cargo in [false, true] {
+            try checkRust("corePair", .tauri, cargo: cargo)
+            for kind in ["tauriDocs", "tauriAssigned", "tauriLinks"] {
+                try checkRust(kind, .native, cargo: cargo)
+            }
+            try checkRust("gpuiLinks", .gpui, cargo: cargo)
+        }
+        try checkRust("nsh", .nsh)
+        try checkRust("nshDocs", .native)
+        try checkRust("standaloneDocs", .native)
+        print("CASE rust-documentation-links")
+        // Legacy packaging can omit the Wry backend. Confirm the cargo
+        // version and actual core records. A failed backend must never
+        // fall through to the legacy branch.
+        try checkRust("tauriOnly", .tauri, cargo: true)
+        for kind in ["fakeCore", "fakeBackend", "noKit", "noTauriVersion"] {
+            try checkRust(kind, .native, cargo: true)
+        }
+        print("CASE rust-legacy-tauri")
+
+        // Two valid backend paths nested under another crate's src/
+        // cannot count a second time as core records.
+        for cargo in [false, true] {
+            try checkRust("vendored", .native, cargo: cargo)
+            try checkRust("vendoredForeign", .native, cargo: cargo)
+            try checkRust("vendoredPair", .tauri, cargo: cargo)
+        }
+        try checkRust("unownedVersion", .native, cargo: true)
+        print("CASE rust-vendored-paths")
+        for cargo in [false, true] {
+            let app = try sample("vendoredDocs", cargo: cargo)
+            precondition(app.runtime == .tauri)
+            for scan in [true, false] {
+                precondition(RuntimeVersion.read(.tauri, bundleAt: app.path, scanningBinaries: scan) == nil)
+            }
+        }
+        print("CASE tauri-core-version")
+        let groups: [(String, AppRuntime, String?)] = [
+            ("tauriSplit", .native, nil), ("tauriTwoPairs", .tauri, nil),
+            ("tauriNewPair", .tauri, "2.13.1"), ("tauriOldPair", .tauri, "1.6.7"),
+        ]
+        for cargo in [false, true] {
+            for (kind, expected, version) in groups {
+                let app = try sample(kind, cargo: cargo)
+                precondition(app.runtime == expected, kind)
+                BloodAcceptance.checkTauriGroups(bundle: app.path, expected: expected, version: version)
+                let refreshed = scanner.scan(bundlesAt: [app.path])[0]
+                precondition(refreshed.runtime == expected, kind)
+                precondition(RuntimeVersion.read(.tauri, bundleAt: app.path, scanningBinaries: false) == version)
+            }
+        }
+        print("CASE tauri-registry-groups")
+        // These two unwrapped WebKit apps have the same four crate markers.
+        // Only the first has a complete standalone NSH runner in the later window.
+        try checkRust("tauriBeforeNSH", .nsh)
+        try checkRust("tauriBeforePartialNSH", .tauri)
+        print("CASE tauri-late-nsh")
+        try checkRust("alias", .native)
+        try checkRust("gpuiOnly", .gpui)
+        print("CASE rust-source-alias")
+
+        // Replace the image after the initial string-table read but
+        // before opening the descriptor for the compiler records.
+        func replaceAfterPrefilter(_ before: String, _ after: String, cargo: Bool, expected: AppRuntime?) throws {
+            let app = try sample(before, cargo: cargo)
+            let other = try sample(after, cargo: cargo)
+            precondition(app.runtime == .native && other.runtime == expected)
+            let copy = home.appendingPathComponent(UUID().uuidString + ".app")
+            try fm.copyItem(at: app.path, to: copy)
+            let file = "Contents/MacOS/blood"
+            let target = copy.appendingPathComponent(file)
+            let staged = home.appendingPathComponent(UUID().uuidString)
+            try fm.copyItem(at: other.path.appendingPathComponent(file), to: staged)
+            let data = try Data(contentsOf: copy.appendingPathComponent("Contents/Info.plist"))
+            let info = try PropertyListSerialization.propertyList(from: data, format: nil) as! [String: Any]
+            var swapped = false
+            let during = AppRuntimeDetector.read(bundleAt: copy, isiOSAppOnMac: false,
+                infoPlist: info, cstrings: { url in
+                    let strings = AppRuntimeDetector.cstrings(at: url)
+                    if !swapped {
+                        precondition(strings != nil && rename(staged.path, target.path) == 0)
+                        swapped = true
+                    }
+                    return strings
+                })
+            precondition(swapped && during.runtime == nil && during.binary == nil)
+            let rescan = scanner.scan(bundlesAt: [copy])
+            precondition(rescan.count == 1 && rescan[0].runtime == expected)
+            precondition(AppRuntimeDetector.detect(
+                bundleAt: copy, isiOSAppOnMac: false, infoPlist: info) == expected)
+        }
+        try replaceAfterPrefilter("pathOnly", "conflict", cargo: false, expected: nil)
+        try replaceAfterPrefilter("noTauriVersion", "fakeBackend", cargo: true, expected: .native)
+        print("CASE rust-prefilter-replacement")
+        try replaceAfterPrefilter("noWebKitMixed", "webKitMixed", cargo: false, expected: .tauri)
+        print("CASE rust-linkage-replacement")
+
+        // Keep both the file length and the timestamp constant while
+        // replacing the only registry versions with workspace paths.
+        let legacy = try sample("tauriOnly", cargo: true)
+        let legacyBinary = legacy.path.appendingPathComponent("Contents/MacOS/blood")
+        let original = try Data(contentsOf: legacyBinary)
+        var unversioned = original
+        while let range = unversioned.range(of: Data("tauri-2.13.1".utf8)) {
+            unversioned.replaceSubrange(range, with: "vendor/tauri".utf8)
+        }
+        precondition(unversioned != original && unversioned.count == original.count)
+        let legacyInfo: [String: Any] = ["CFBundleExecutable": "blood", "LSRequiresCarbon": true,
+                                          "CSResourcesFileMapped": true]
+        for (data, version) in [(original, "2.13.1" as String?), (unversioned, nil), (original, "2.13.1")] {
+            try data.write(to: legacyBinary, options: .atomic)
+            try fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_700_000_000)],
+                                 ofItemAtPath: legacyBinary.path)
+            let expected: AppRuntime = version == nil ? .native : .tauri
+            precondition(scanner.scan(bundlesAt: [legacy.path]).first?.runtime == expected)
+            precondition(AppRuntimeDetector.detect(
+                bundleAt: legacy.path, isiOSAppOnMac: false, infoPlist: legacyInfo) == expected)
+            precondition(RuntimeVersion.read(.tauri, bundleAt: legacy.path, scanningBinaries: true) == version)
+        }
+        print("CASE rust-version-replacement")
+        let workspace = try sample("noTauriVersion", cargo: true)
+        try BloodAcceptance.tauriReplacement(home: home, registry: legacy.path, workspace: workspace.path)
+        print("CASE tauri-version-descriptor")
+        let mixedEntry = try sample("tauriMixed", cargo: true)
+        precondition(mixedEntry.runtime == .tauri)
+        try BloodAcceptance.tauriRestoredPath(home: home, mixed: mixedEntry.path, replacement: workspace.path)
+        print("CASE tauri-restored-path")
+        try BloodAcceptance.tauriCacheUpgrade(home: home)
+        print("CASE tauri-cache-generation")
+
+        // Neither image is a framework on its own. Return the real constants
+        // of the first image as its path changes to the second image.
+        for replacement in [pathOnly, wrongImpl] {
+            let copy = home.appendingPathComponent(UUID().uuidString + ".app")
+            let staged = home.appendingPathComponent(UUID().uuidString)
+            let executable = "Contents/MacOS/blood"
+            let destination = copy.appendingPathComponent(executable)
+            try fm.copyItem(at: docOnly.path, to: copy)
+            try fm.copyItem(at: replacement.path.appendingPathComponent(executable), to: staged)
+            func read(_ constants: AppRuntimeDetector.ConstantReader? = nil) -> AppRuntime? {
+                AppRuntimeDetector.read(bundleAt: copy, isiOSAppOnMac: false,
+                    infoPlist: ["CFBundleExecutable": "blood"], constants: constants).runtime
+            }
+            precondition(read() == .native && scanner.scan(bundlesAt: [copy]).first?.runtime == .native)
+            var original: Data?
+            let during = read { url in
+                if let original { return original }
+                let bytes = AppRuntimeDetector.constants(at: url)
+                precondition(bytes != nil)
+                let status = rename(staged.path, destination.path)
+                precondition(status == 0)
+                original = bytes
+                return bytes
+            }
+            // Neither old nor new evidence may be published for a changed path.
+            precondition(original != nil && during == nil)
+            precondition(read() == .native && scanner.scan(bundlesAt: [copy]).first?.runtime == .native)
+        }
+        // A previous positive proof must also expire at an unchanged URL
+        // if a replacement retains the crate strings and modification date.
+        let cached = try sample("gpuiOnly")
+        let binary = cached.path.appendingPathComponent("Contents/MacOS/blood")
+        let stamp = Date(timeIntervalSince1970: 1_700_000_000)
+        try fm.setAttributes([.modificationDate: stamp], ofItemAtPath: binary.path)
+        let good = try Data(contentsOf: binary)
+        let missing = try Data(contentsOf: pathOnly.path.appendingPathComponent("Contents/MacOS/blood"))
+        for (bytes, runtime) in [(good, AppRuntime.gpui), (missing, .native), (good, .gpui)] {
+            try bytes.write(to: binary, options: .atomic)
+            try fm.setAttributes([.modificationDate: stamp], ofItemAtPath: binary.path)
+            precondition(scanner.scan(bundlesAt: [cached.path]).first?.runtime == runtime)
+            precondition(AppRuntimeDetector.detect(bundleAt: cached.path, isiOSAppOnMac: false,
+                infoPlist: ["CFBundleExecutable": "blood"]) == runtime)
+        }
+        print("CASE rust-atomic-replacement")
+        for (kind, expected) in [("standaloneNSH", AppRuntime.nsh), ("noAssertion", .native)] {
+            let candidate = try sample(kind)
+            precondition(!fm.fileExists(atPath: candidate.path.appendingPathComponent("Contents/Resources/nsh/app.json").path))
+            let direct = AppRuntimeDetector.detect(
+                bundleAt: candidate.path, isiOSAppOnMac: false, infoPlist: ["CFBundleExecutable": "blood"])
+            precondition(candidate.runtime == expected && direct == expected, kind)
+        }
+        print("CASE nsh-standalone")
+        let custom = try sample("custom"), wry = try sample("wry")
+        precondition(collision.runtime == .native && wry.runtime == .native && custom.runtime == .tauri)
+        precondition(rust.runtime == .gpui && pure.runtime == .gpui && painter.runtime == .egui)
+        precondition(RuntimeTag.help(.native).contains("AppKit") && RuntimeTag.help(.native).contains("SwiftUI"))
+        let help = RuntimeTag.help(.gpui)
+        precondition(help.contains("GPUI") && help.contains("Zed"))
+        precondition(!help.replacingOccurrences(of: "GPUI", with: "").contains("GPU"))
+        let key = "Built with GPUI — the Rust UI framework used by Zed."
+        for language in ["de", "es", "fr", "it", "ja", "pt-BR", "ru", "tr", "zh-Hans", "zh-Hant"] {
+            let bundle = Bundle(path: Bundle.main.path(forResource: language, ofType: "lproj")!)!
+            let localized = bundle.localizedString(forKey: key, value: nil, table: nil)
+            precondition(localized != key && localized.contains("GPUI") && localized.contains("Zed"), language)
+            precondition(!localized.replacingOccurrences(of: "GPUI", with: "").contains("GPU"), language)
+        }
+        let corePair = try sample("corePair")
+        precondition(corePair.runtime == .tauri)
+        for kind in ["noKit", "tauriOnly", "backendOnly", "plainPair"] {
+            let incomplete = try sample(kind)
+            precondition(incomplete.runtime == .native, kind)
+        }
+        for (kind, runtime, components) in [
+            ("nshWeb", AppRuntime.nsh, ["GPUI", "WKWebView"]),
+            ("nshLocal", .nsh, ["GPUI"]),
+            ("wgpu", .egui, ["wgpu"]),
+            ("unsupported", .egui, []),
+        ] {
+            let app = try sample(kind)
+            precondition(app.runtime == runtime, kind)
+            precondition(RuntimeComposition.read(runtime, bundleAt: app.path).map(\.name) == components, kind)
+        }
+        precondition(RuntimeComposition.read(.gpui, bundleAt: rust.path).map(\.name) == ["WKWebView"])
+        precondition(RuntimeComposition.read(.gpui, bundleAt: pure.path).isEmpty)
+        precondition(RuntimeComposition.read(.egui, bundleAt: painter.path).map(\.name) == ["glow"])
+        print("CASE rust-path-collisions")
+
+        // Replace the executable at a stable URL, then scan through both the
+        // existing scanner and a fresh one. The original immutable row keeps its label.
+        let first = try sample("nsgo")
+        let bin = first.path.appendingPathComponent("Contents/MacOS/blood")
+        try Data(contentsOf: cross.path.appendingPathComponent("Contents/MacOS/blood")).write(to: bin, options: .atomic)
+        for reader in [scanner, AppScanner(locations: [home])] {
+            let refreshed = reader.scan(bundlesAt: [first.path])[0]
+            precondition(first.runtime == .nsgo && refreshed.runtime == .wails)
+            precondition(first.bundleID == refreshed.bundleID && refreshed.myGoUpdate == nil)
+            precondition(RuntimeTag.displayName(refreshed.runtime!) == "Wails")
+            precondition(RuntimeVersion.read(.nsgo, bundleAt: refreshed.path, scanningBinaries: false) == nil)
+        }
+        print("CASE framework-rescan")
+
         let blood = try sample("new")
         precondition(blood.runtime == .blood)
         precondition(RuntimeVersion.read(.blood, bundleAt: blood.path, scanningBinaries: true) == nil)

@@ -64,7 +64,7 @@ public enum RuntimeComposition {
         // Apple's stacks are `LinkedFrameworks`' job. Linking WebKit or Metal is
         // too common to mean anything there: an AppKit app links WebKit to show
         // one sign-in sheet as readily as to draw its whole window.
-        case .native, .catalyst, .iOSApp, .reactNative: found = []
+        case .nsgo, .fyne, .gio, .native, .catalyst, .iOSApp, .reactNative: found = []
         }
         var seen = Set<String>()
         return found.filter { seen.insert($0.id).inserted }

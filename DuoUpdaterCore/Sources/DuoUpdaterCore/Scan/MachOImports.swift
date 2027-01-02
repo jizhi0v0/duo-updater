@@ -59,6 +59,7 @@ public enum MachOImports {
         /// `segment_command_64`, followed by its `section_64` headers. Only walked
         /// for the one section `GoBuildInfo` needs; see `goBuildInfo`.
         static let segment64: UInt32 = 0x0000_0019
+        static let chainedFixups: UInt32 = 0x8000_0034
     }
 
     /// `CPU_TYPE_ARM64` — the slice we prefer inside a universal binary. DuoUpdater
@@ -127,12 +128,12 @@ public enum MachOImports {
         /// A matching name in a string, local definition or sibling library is
         /// not an import from the selected framework.
         func imports(
-            at url: URL, matching names: Set<String>, symbol: ((String, Int) -> Void)? = nil
+            from file: FileHandle, matching names: Set<String>, symbol: ((String, Int) -> Void)? = nil
         ) -> [String: Set<String>] {
             guard let symbols else { return [:] }
             var result: [String: Set<String>] = [:]
             // N_UNDF | N_EXT
-            forEachSymbol(at: url, matching: names, type: 1) { name, ordinal, index in
+            forEachSymbol(from: file, matching: names, type: 1) { name, ordinal, index in
                 guard ordinal > 0, ordinal <= symbols.libraries.count, ordinal < 0xfe else { return }
                 result[name, default: []].insert(symbols.libraries[ordinal - 1])
                 symbol?(name, index)
@@ -143,18 +144,17 @@ public enum MachOImports {
         /// A dlsym name in the launcher has no library ordinal. Require the
         /// target itself to define the corresponding public symbol. A string,
         /// another import or a private definition cannot establish this.
-        func definitions(at url: URL, matching names: Set<String>) -> Set<String> {
+        func definitions(from file: FileHandle, matching names: Set<String>) -> Set<String> {
             var result = Set<String>()
             // N_SECT | N_EXT
-            forEachSymbol(at: url, matching: names, type: 0x0f) { name, _, _ in result.insert(name) }
+            forEachSymbol(from: file, matching: names, type: 0x0f) { name, _, _ in result.insert(name) }
             return result
         }
 
         private func forEachSymbol(
-            at url: URL, matching names: Set<String>, type: UInt8, visit: (String, Int, Int) -> Void
+            from file: FileHandle, matching names: Set<String>, type: UInt8, visit: (String, Int, Int) -> Void
         ) {
-            guard let symbols, let file = try? FileHandle(forReadingFrom: url) else { return }
-            defer { try? file.close() }
+            guard let symbols else { return }
             let entries = symbols.entries, strings = symbols.strings
             guard entries.size > 0, entries.size <= 8 << 20, strings.size > 0, strings.size <= 16 << 20,
                   let table = read(file, at: entries.offset, count: Int(entries.size)),
@@ -172,6 +172,11 @@ public enum MachOImports {
                 visit(name, Int(table[offset + 7]), offset / 16)
             }
         }
+
+        /// Resolve in-image pointers only when a caller needs the data section.
+        /// File offsets include a possible fat header. VM addresses never do.
+        let imageBase: UInt64?
+        let chainedFixups: FileRange?
 
         /// The section named `name` in segment `segment`, if the image has one.
         public func section(_ segment: String, _ name: String) -> Section? {
@@ -199,12 +204,14 @@ public enum MachOImports {
         public let range: FileRange
 
         let address: UInt64
+        let segmentIndex: Int
 
         public init(segment: String, name: String, range: FileRange) {
-            self.init(segment: segment, name: name, range: range, address: 0)
+            self.init(segment: segment, name: name, range: range, address: 0, segmentIndex: 0)
         }
 
-        init(segment: String, name: String, range: FileRange, address: UInt64) {
+        init(segment: String, name: String, range: FileRange, address: UInt64, segmentIndex: Int) {
+            self.segmentIndex = segmentIndex
             self.address = address
             self.segment = segment
             self.name = name
@@ -227,6 +234,13 @@ public enum MachOImports {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
         return loadCommands(from: handle)
+    }
+
+    /// A damaged or unreadable image must not fall through to an unstructured
+    /// version search just because its load commands could not be decoded.
+    static func hasMachOHeader(_ handle: FileHandle) -> Bool? {
+        guard let magic = read32(handle, at: 0, bigEndian: false) else { return nil }
+        return [Magic.macho64, Magic.macho32, Magic.fat, Magic.fat64].contains(magic)
     }
 
     static func loadCommands(from handle: FileHandle) -> LoadCommands? {
@@ -362,6 +376,8 @@ public enum MachOImports {
         var sdks: [BuildSDK] = []
         var goBuildInfo: FileRange?
         var sections: [Section] = []
+        var imageBase: UInt64?, chainedFixups: FileRange?
+        var segmentIndex = 0
         var cursor = 0
         for _ in 0..<commandCount {
             guard cursor + 8 <= region.count,
@@ -407,8 +423,13 @@ public enum MachOImports {
                 let platform = cmd == LoadCommand.versionMinMacOSX
                     ? BuildSDK.Platform.macOS : BuildSDK.Platform.iOS
                 if let found = BuildSDK(platform: platform, packed: sdk) { sdks.append(found) }
+            } else if cmd == LoadCommand.chainedFixups, size >= 16,
+                      let offset = region.u32(at: cursor + 8), let length = region.u32(at: cursor + 12) {
+                chainedFixups = FileRange(offset: sliceOffset + UInt64(offset), size: UInt64(length))
             } else if cmd == LoadCommand.segment64,
                       let found = segmentSections(in: region, segmentAt: cursor, size: Int(size)) {
+                let segment = region.cString(from: cursor + 8, upTo: cursor + 24)
+                if segment == "__TEXT" { imageBase = region.u64(at: cursor + 24) }
                 // A section's `offset` counts from the start of its own slice,
                 // not of the file.
                 for (index, section) in found.enumerated() {
@@ -421,7 +442,7 @@ public enum MachOImports {
                         segment: section.segment, name: section.name,
                         range: FileRange(offset: section.offset == 0 ? 0 : sliceOffset + section.offset,
                                          size: section.size),
-                        address: section.address)
+                        address: section.address, segmentIndex: segmentIndex)
                     sections.append(placed)
                     // By name alone and in whichever segment holds it, as Go's own
                     // `debug/buildinfo` looks it up (`machoExe.DataStart`, Go
@@ -431,6 +452,7 @@ public enum MachOImports {
                     }
                 }
             }
+            if cmd == LoadCommand.segment64 { segmentIndex += 1 }
             cursor += Int(size)
         }
         return LoadCommands(dylibs: names, buildSDK: BuildSDK.preferred(among: sdks),
@@ -439,7 +461,8 @@ public enum MachOImports {
                                 SymbolTable(entries: $0.0, strings: $0.1, libraries: libraries,
                                             slice: sliceOffset, indirect: indirect,
                                             stubIndex: stubIndex, stubSize: stubSize)
-                            })
+                            },
+                            imageBase: imageBase, chainedFixups: chainedFixups)
     }
 
     /// One segment's section headers. Offsets are relative to the slice.
@@ -539,10 +562,9 @@ extension MachOImports.LoadCommands {
     /// Attach each lookup to the open that returned its handle. A printed
     /// path or API name is not evidence that a launcher used either one.
     func loaderBindings(
-        at url: URL, imports: [Int: LoaderCall], strings: Data, constants: Data?, matching names: Set<String>
+        from file: FileHandle, imports: [Int: LoaderCall], strings: Data, constants: Data?, matching names: Set<String>
     ) -> [LoaderBinding]? {
-        guard !imports.isEmpty, let file = try? FileHandle(forReadingFrom: url) else { return nil }
-        defer { try? file.close() }
+        guard !imports.isEmpty else { return nil }
         guard let symbols, let indirect = symbols.indirect,
               let stubs = section("__TEXT", "__stubs"), let text = section("__TEXT", "__text"),
               let pool = section("__TEXT", "__cstring"), pool.range.size == strings.count,

@@ -7,9 +7,7 @@
 #include <limits.h>
 
 int main(int argc, char **argv) {
-#if defined(FIXTURE_nsh)
-    puts("crates/nsh-core/src/core/mod.rs");
-#elif !defined(FIXTURE_native)
+#if !defined(FIXTURE_native)
     puts("BLOOD_BACKTRACE");
 #if !defined(FIXTURE_partial)
     puts("BloodUiWindowDidFailToEnterFullScreenNotification");

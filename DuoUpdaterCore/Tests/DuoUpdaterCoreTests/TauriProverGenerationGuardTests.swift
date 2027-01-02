@@ -2,39 +2,10 @@ import Testing
 import Foundation
 @testable import DuoUpdaterCore
 
-/// The mechanical guard `TauriProofStore.proverGeneration` needed but didn't
-/// have — the same shape `ChangelogParserGenerationGuardTests` already gives
-/// `Changelog.parserGeneration`, for the identical reason: a hand-maintained
-/// "bump this when X changes" comment is not enforced by anything on its own,
-/// so a change to `RuntimeVersion.probe`/`firstVersion` that alters what an
-/// ALREADY-PROVED bundle's verdict would come out as could ship without
-/// anyone touching the generation number — and every value `TauriProofStore`
-/// already has on disk for that bundle would then silently go stale-WRONG
-/// (an old build's crate-path rules, misapplied forever to that one bundle)
-/// instead of stale-safe.
-///
-/// Three fixtures, chosen to jointly cover every trigger
-/// `TauriProofStore.proverGeneration`'s doc comment lists, driven directly
-/// through `RuntimeVersion.probe(reading:for:components:)` rather than
-/// through a real bundle on disk — the same choice the "driven through its
-/// own seam" section of `RuntimeVersionTests` already makes, and for the same
-/// reason: it is the only way to place a payload exactly on a chunk boundary
-/// without depending on `FileHandle`'s own read sizes.
-///
-/// - a plain `tauri-<version>` match — the needle prefix and the digit-run
-///   rule in `firstVersion`;
-/// - a wry-only binary, which must read as `.absent` — the identifier guard
-///   that is the entire reason `.tauri` needs a whole-binary walk to prove
-///   absence rather than stopping at "not found in this chunk";
-/// - a version cut by a chunk boundary, at the REAL `RuntimeVersion.scanChunkSize`
-///   — the window/carry/`isFinal` logic that `scanOverlap` and `scanChunkSize`
-///   feed.
-///
-/// A change to any of those moves this test. The fix is always the same
-/// two-part edit: bump `TauriProofStore.proverGeneration` (with a one-line log
-/// entry on its doc comment) and update the expected value below to match —
-/// exactly the discipline `ChangelogParserGenerationGuardTests` already
-/// documents for its own generation number.
+/// Pin the cache generation alongside the raw probe’s boundary behavior.
+/// AppRuntimeDetectionTests exercises the selected Mach-O slice and conflicts
+/// between documented and compiled versions. A change to the verdict for
+/// either input type needs a generation bump and an updated fixture.
 @Suite struct TauriProverGenerationGuardTests {
 
     /// Pinned alongside the three fixture checks below on purpose: bumping the
@@ -42,7 +13,7 @@ import Foundation
     /// forces them to be edited in the same commit), but keeping them next to
     /// each other means a reviewer scanning this file sees both move together.
     @Test func pinnedGeneration() {
-        #expect(TauriProofStore.proverGeneration == 2)
+        #expect(TauriProofStore.proverGeneration == 3)
     }
 
     @Test func aPlainCratePathIsFound() {

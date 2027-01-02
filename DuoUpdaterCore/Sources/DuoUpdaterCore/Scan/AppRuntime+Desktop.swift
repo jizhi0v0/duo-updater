@@ -35,7 +35,7 @@ extension AppRuntimeDetector {
 
         /// The main image must load this specific engine. Chromium's own
         /// launcher and CEF also ship Helper apps and Chromium data files.
-        func engine(commands: (URL) -> MachOImports.LoadCommands? = MachOImports.loadCommands(at:)) -> Engine? {
+        func engine(images: Images = Images()) -> Engine? {
             let resources = contents.appendingPathComponent("Resources")
             let archive = resources.appendingPathComponent("app.asar")
             let manifest = resources.appendingPathComponent("app/package.json")
@@ -45,10 +45,10 @@ extension AppRuntimeDetector {
             guard hasPayload || frameworks.contains(where: { $0.hasSuffix(" Framework.framework") })
                     || libraries.contains(where: { $0.contains(" Framework.framework/") })
                     || FileManager.default.fileExists(atPath: privateRoot.path),
-                  ownsEntry, let header = commands(executable) else { return nil }
+                  ownsEntry, let entry = images.image(at: executable), let header = entry.commands else { return nil }
 
             var loader: [Int: MachOImports.LoadCommands.LoaderCall] = [:]
-            let imports = header.imports(at: executable, matching: [
+            let imports = header.imports(from: entry.file, matching: [
                 "_ElectronMain", "_ChromeMain", "_cef_initialize", "_dlopen", "_dlsym", "_realpath", "_realpath$DARWIN_EXTSN",
             ]) { name, index in
                 if name == "_dlsym" { loader[index] = .symbol }
@@ -72,10 +72,12 @@ extension AppRuntimeDetector {
             }
             if imports["_dlopen"]?.isSubset(of: system) == true,
                imports["_dlsym"]?.isSubset(of: system) == true,
-               let strings = AppRuntimeDetector.cstrings(at: executable, commands: header) {
+               let section = header.section("__TEXT", "__cstring"), section.range.offset > 0,
+               section.range.size <= cstringLimit,
+               let strings = CLIRuntimeDetector.readBytes(from: entry.file, section.range.offset, Int(section.range.size)) {
                 // A literal cannot change an ordinal binding on that image.
                 // A different qualifying image still makes ownership ambiguous.
-                for (target, symbol) in dynamicImages(strings: strings, header: header, loader: loader) {
+                for (target, symbol) in dynamicImages(strings: strings, entry: entry, header: header, loader: loader) {
                     if let binary = ownedImage(target), !linked.contains(binary) {
                         entries[binary, default: []].insert("_" + symbol)
                     }
@@ -84,10 +86,10 @@ extension AppRuntimeDetector {
 
             var selected: Engine?
             for (binary, names) in entries {
-                guard let image = MachOImports.loadCommands(at: binary) else { continue }
+                guard let target = images.image(at: binary), let image = target.commands else { continue }
                 // A loader can refer to unrelated plugins. Narrow its
                 // string candidates to public definitions on this image.
-                let symbols = linked.contains(binary) ? names : image.definitions(at: binary, matching: names)
+                let symbols = linked.contains(binary) ? names : image.definitions(from: target.file, matching: names)
                 guard !symbols.isEmpty else { continue }
                 let root = binary.deletingLastPathComponent()
                 let data = root.appendingPathComponent("Resources")
@@ -123,7 +125,7 @@ extension AppRuntimeDetector {
                 guard selected == nil else { return nil }
                 selected = Engine(runtime: runtime, binary: binary)
             }
-            return selected
+            return images.isCurrent ? selected : nil
         }
 
         /// For imports of the main image both dyld tokens refer to its directory.
@@ -165,7 +167,7 @@ extension AppRuntimeDetector {
         }
 
         private func dynamicImages(
-            strings: Data, header: MachOImports.LoadCommands,
+            strings: Data, entry: RuntimeImage, header: MachOImports.LoadCommands,
             loader: [Int: MachOImports.LoadCommands.LoaderCall]
         ) -> [(URL, String)] {
             let runPaths = header.runPaths
@@ -178,9 +180,12 @@ extension AppRuntimeDetector {
             let names = cefAPI.union(["ElectronMain", "ChromeMain"]).filter(references)
             guard names.contains("ElectronMain") || names.contains("ChromeMain") || cefAPI.isSubset(of: names)
             else { return [] }
-            let constants = AppRuntimeDetector.constants(at: executable)
+            let constants = header.section("__TEXT", "__const").flatMap { section -> Data? in
+                guard section.range.offset > 0, section.range.size <= cstringLimit else { return nil }
+                return CLIRuntimeDetector.readBytes(from: entry.file, section.range.offset, Int(section.range.size))
+            }
             guard let bindings = header.loaderBindings(
-                at: executable, imports: loader, strings: strings, constants: constants, matching: names
+                from: entry.file, imports: loader, strings: strings, constants: constants, matching: names
             ) else { return [] }
             return bindings.flatMap { targets(for: $0) }
 
@@ -337,7 +342,7 @@ extension AppRuntimeDetector {
                 || Self.file(entry.appendingPathComponent("index.js"), in: root)
         }
 
-        static func installed(at bundle: URL) -> Self? {
+        static func installed(at bundle: URL, images: Images = Images()) -> Self? {
             let root = bundle.appendingPathComponent("Contents")
             guard let info = dictionary(root.appendingPathComponent("Info.plist"), in: root),
                   let binary = executableURL(bundleAt: bundle, infoPlist: info, fm: .default)
@@ -345,7 +350,7 @@ extension AppRuntimeDetector {
             let directory = root.appendingPathComponent("Frameworks")
             let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
             return Self(contents: root, info: info, frameworks: names, executable: binary,
-                        libraries: MachOImports.linkedLibraries(at: binary))
+                        libraries: images.linkedLibraries(at: binary))
         }
 
         /// Read a direct child only. A symlink or an executable outside that
@@ -373,7 +378,7 @@ extension AppRuntimeDetector {
         /// packaged application (#208). One arbitrary child, even if the outer
         /// app ships no frameworks, cannot establish this relationship.
         static func delegatedInterface(
-            in contents: URL, info: [String: Any], linkedLibraries: LibraryReader
+            in contents: URL, info: [String: Any], linkedLibraries: LibraryReader, images: Images
         ) -> Self? {
             guard info["CFBundleIdentifier"] as? String == DockerDesktopChannel.bundleID,
                   info["CFBundleExecutable"] as? String == "com.docker.backend",
@@ -388,7 +393,7 @@ extension AppRuntimeDetector {
             guard let desktop = child(at: contents.appendingPathComponent("MacOS/Docker Desktop.app"),
                                       in: contents, linkedLibraries: linkedLibraries),
                   desktop.info["CFBundleIdentifier"] as? String == "com.electron.dockerdesktop",
-                  desktop.engine()?.runtime == .electron else { return nil }
+                  desktop.engine(images: images)?.runtime == .electron else { return nil }
             return desktop
         }
     }

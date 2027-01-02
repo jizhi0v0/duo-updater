@@ -126,10 +126,18 @@ enum ExecutableBytes {
         _ range: MachOImports.FileRange, of url: URL, overlap: Int,
         _ body: (UnsafeRawBufferPointer, Int) -> Void
     ) -> Bool {
-        guard let size = Int(exactly: range.size), size > 0,
+        guard range.size > 0, Int(exactly: range.size) != nil,
               let file = try? FileHandle(forReadingFrom: url) else { return false }
         defer { try? file.close() }
-        guard (try? file.seek(toOffset: range.offset)) != nil else { return false }
+        return readSection(range, from: file, overlap: overlap, body)
+    }
+
+    static func readSection(
+        _ range: MachOImports.FileRange, from file: FileHandle, overlap: Int,
+        _ body: (UnsafeRawBufferPointer, Int) -> Void
+    ) -> Bool {
+        guard let size = Int(exactly: range.size), size > 0,
+              (try? file.seek(toOffset: range.offset)) != nil else { return false }
         return forEachChunk(
             ofDescriptor: file.fileDescriptor, overlap: overlap,
             chunkSize: min(size, sectionChunkSize), length: size

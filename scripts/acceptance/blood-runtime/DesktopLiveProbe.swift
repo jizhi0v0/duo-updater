@@ -58,7 +58,7 @@ enum DesktopLiveProbe {
         let links = String(localized: "An embedded app links \(appKit).")
         let included = String(localized: "Includes an Electron app.")
         let native = String(localized: "Native")
-        let nativeHelp = String(localized: "A native Mac app — built straight on Apple's frameworks, not a cross-platform runtime.")
+        let nativeHelp = String(localized: "Links AppKit or SwiftUI. No more specific UI framework was identified.")
         let old: Set<String> = ["Electron", "41.4.1", "42.10.2", links]
         for workbench in [false, true] {
             try reset()

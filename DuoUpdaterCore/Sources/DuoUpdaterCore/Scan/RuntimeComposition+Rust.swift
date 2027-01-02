@@ -19,19 +19,15 @@ extension RuntimeComposition {
     /// **WebView.** GPUI itself draws with Metal on macOS and has no choice to
     /// report, so Metal is no component. What some GPUI apps carry beside it is
     /// a web view, through `wry`, whose macOS half lives in `src/wkwebview/`.
-    /// The crate is renamed or vendored often enough that its directory name is
-    /// no evidence: Herdr and Longbridge build `lb-wry-0.53.3`, Superconductor
-    /// vendors `lb-wry-macos`, Waku builds plain `wry-0.56.0`. The evidence is
-    /// the module directory, `/src/wkwebview/`, which every one of them leaves
-    /// in panic locations; Zed Preview, Reviu, Kitten Preview, OpenLogi and
-    /// disktree leave none. An app's own crate named `…-wry` does not match
-    /// because its sources are not under `src/wkwebview/`.
+    /// Require both the module and a known crate directory. Herdr and Longbridge
+    /// build `lb-wry-0.53.3`, Superconductor vendors `lb-wry-macos`, and Waku
+    /// builds plain `wry-0.56.0`. An app can have its own wkwebview module.
     ///
     /// The path is wry being linked; whether a window ever shows a page is not
     /// known, which is the "ships, not shows" caveat.
     static func gpui(_ context: Context) -> [RuntimeComponent] {
         guard let strings = context.section("__TEXT", "__cstring") else { return [] }
-        return contains(strings, wkwebviewModule) ? [rustWebView] : []
+        return containsWry(strings) ? [rustWebView] : []
     }
 
     /// egui, from `__TEXT,__cstring`.
@@ -49,11 +45,11 @@ extension RuntimeComposition {
         guard let strings = context.section("__TEXT", "__cstring") else { return [] }
         var found: [RuntimeComponent] = []
         if AppRuntimeDetector.containsCratePath(strings, "egui-wgpu")
-            || contains(strings, "/src/native/wgpu_integration.rs") {
+            || AppRuntimeDetector.containsCratePath(strings, "eframe", source: "native/wgpu_integration.rs") {
             found.append(eguiWgpu)
         }
         if AppRuntimeDetector.containsCratePath(strings, "egui_glow")
-            || contains(strings, "/src/native/glow_integration.rs") {
+            || AppRuntimeDetector.containsCratePath(strings, "eframe", source: "native/glow_integration.rs") {
             found.append(eguiGlow)
         }
         return found
@@ -78,7 +74,7 @@ extension RuntimeComposition {
         var found: [RuntimeComponent] = []
         if AppRuntimeDetector.containsCratePath(strings, "nsh-platform-macos") { found.append(nshAppKit) }
         if AppRuntimeDetector.containsCratePath(strings, "gpui") { found.append(nshGPUI) }
-        if contains(strings, wkwebviewModule) { found.append(rustWebView) }
+        if containsWry(strings) { found.append(rustWebView) }
         return found
     }
 
@@ -96,7 +92,9 @@ extension RuntimeComposition {
         []
     }
 
-    /// The directory of `wry`'s macOS WebView, wherever the crate sits and
-    /// whatever it is called.
-    private static let wkwebviewModule = "/src/wkwebview/"
+    private static func containsWry(_ strings: Data) -> Bool {
+        ["wry", "lb-wry", "lb-wry-macos"].contains {
+            AppRuntimeDetector.containsCratePath(strings, $0, source: "wkwebview/")
+        }
+    }
 }

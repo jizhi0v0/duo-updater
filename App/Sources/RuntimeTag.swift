@@ -37,28 +37,34 @@ struct RuntimeTag: View {
     /// select the app it belongs to.
     var interactive: Bool = true
 
-    @State private var showingDetail = false
-    @State private var version: String?
-    /// Separate from `version` being nil, which is a real answer: Flutter and the
-    /// Apple-platform runtimes have no version worth printing, and a rebranded
-    /// Electron framework can hide the one it has. A Tauri mark can reach it too,
-    /// though it is now rare rather than ordinary — the binary was unreadable at
-    /// this moment, or it changed between the scan that produced the verdict and
-    /// this read. Without this the nil answer is never remembered and every re-open
-    /// pays for the search again.
-    @State private var versionLoaded = false
-    /// What the bundle ships beside its runtime, read with the version and for the
-    /// same reason: only once someone opens the detail. Empty until then, and
-    /// empty is also the answer for most apps.
-    @State private var components: [RuntimeComponent] = []
+    private struct Target: Equatable {
+        let runtime: AppRuntime
+        let bundle: URL?
+        let frameworks: LinkedFrameworks
+        let buildSDK: BuildSDK?
+    }
+
+    private var target: Target {
+        Target(runtime: runtime, bundle: bundle, frameworks: frameworks, buildSDK: buildSDK)
+    }
+
+    @State private var presentation: Presentation?
+
+    private struct Presentation: Identifiable {
+        let id = UUID()
+        let target: Target
+    }
 
     var body: some View {
         if interactive {
-            Button { showingDetail = true } label: { mark }
+            Button { presentation = Presentation(target: target) } label: { mark }
                 .buttonStyle(.borderless)
                 .help(Self.clickHelp(runtime))
                 .accessibilityLabel(Self.help(runtime))
-                .popover(isPresented: $showingDetail, arrowEdge: .bottom) { detail }
+                .popover(item: $presentation, arrowEdge: .bottom) { item in
+                    Detail(target: item.target).id(item.id)
+                }
+                .onChange(of: target) { presentation = nil }
                 // A popover anchors to a point in the window, not to the row that
                 // opened it — so once the list scrolls, it hangs over whatever has
                 // slid into that spot, which here is the sticky search field. AppKit
@@ -73,7 +79,7 @@ struct RuntimeTag: View {
                 .background(
                     GeometryReader { geometry in
                         Color.clear.onChange(of: geometry.frame(in: .global).minY) {
-                            showingDetail = false
+                            presentation = nil
                         }
                     }
                 )
@@ -95,65 +101,103 @@ struct RuntimeTag: View {
             .padding(-3)
     }
 
-    /// The click-through explanation. Reached by clicking rather than only by
-    /// hovering because a macOS tooltip waits out the system's own delay before it
-    /// appears — long enough that the answer arrives after the question has been
-    /// abandoned. The tooltip is still there for anyone who does hover.
-    private var detail: some View {
-        detailContent(components: components)
+    // Keep asynchronous results inside a single presentation. A reused workbench
+    // header can change bundles without moving, and a reopened bundle may have
+    // been updated in place since the last click.
+    private struct Detail: View {
+        let target: Target
+        @State private var version: String?
+        @State private var components: [RuntimeComponent] = []
+
+        var body: some View {
+            RuntimeTag(runtime: target.runtime, bundle: target.bundle,
+                       frameworks: target.frameworks, buildSDK: target.buildSDK)
+                .detailContent(components: components, version: version)
+                .task {
+                    guard let bundle = target.bundle else { return }
+                    let runtime = target.runtime
+                    let result = await Task.detached(priority: .utility) {
+                        (RuntimeVersion.read(runtime, bundleAt: bundle, scanningBinaries: true),
+                         RuntimeComposition.read(runtime, bundleAt: bundle))
+                    }.value
+                    guard !Task.isCancelled else { return }
+                    (version, components) = result
+                }
+        }
     }
 
-    func detailLines(components: [RuntimeComponent]) -> [String] {
-        [Self.linkedLine(frameworks), Self.shipsLine(components), Self.sdkLine(buildSDK)].compactMap { $0 }
-    }
+    struct DetailRow {
+        enum Kind {
+            case interface, linked, bundled, sdk
+        }
+        let kind: Kind
+        let value: String
 
-    func detailContent(components: [RuntimeComponent]) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            RuntimeMark(runtime: runtime, size: 30)
-                .foregroundStyle(Self.tint(runtime).opacity(Self.intensity))
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(Self.displayName(runtime)).font(.headline)
-                    if let version {
-                        Text(version)
-                            .font(.subheadline).monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                Text(Self.help(runtime))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                let lines = detailLines(components: components)
-                ForEach(lines.indices, id: \.self) { index in
-                    Text(lines[index])
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, index == 0 ? 2 : 0)
-                }
+        var title: String {
+            switch kind {
+            case .interface: String(localized: "Typical interface")
+            case .linked: String(localized: "Linked Apple frameworks")
+            case .bundled: String(localized: "Bundled components")
+            case .sdk: String(localized: "Build SDK")
             }
         }
-        .padding(14)
-        .frame(width: 300, alignment: .leading)
-        .task {
-            // Off the main thread and only once the detail is actually open: a
-            // rebranded Electron framework is found by walking a binary, which is
-            // fine for a single app someone asked about and would be indefensible
-            // during a scan of the whole library. Tauri's walk is already paid for
-            // — the scan had to do it to reach the verdict at all, and this reads
-            // the same cached entry back out.
-            //
-            // The components are read in the same task: a directory listing or
-            // one section of the executable, never the whole file. Too cheap to
-            // cache — `runtimeCompositionBench` measures it on every installed app.
-            guard !versionLoaded, let bundle else { return }
-            (version, self.components) = await Task.detached(priority: .utility) {
-                (RuntimeVersion.read(runtime, bundleAt: bundle, scanningBinaries: true),
-                 RuntimeComposition.read(runtime, bundleAt: bundle))
-            }.value
-            versionLoaded = true
+    }
+
+    func detailRows(components: [RuntimeComponent]) -> [DetailRow] {
+        var rows: [DetailRow] = []
+        if let description = Self.typicalInterface(runtime) {
+            rows.append(DetailRow(kind: .interface, value: description))
         }
+        let names = frameworks.names
+        if !names.isEmpty {
+            rows.append(DetailRow(kind: .linked, value: ListFormatter.localizedString(byJoining: names)))
+        }
+        if !components.isEmpty {
+            rows.append(DetailRow(kind: .bundled, value: ListFormatter.localizedString(byJoining: components.map(\.name))))
+        }
+        if let buildSDK {
+            rows.append(DetailRow(kind: .sdk, value: "\(buildSDK.platform.displayName) \(buildSDK.version)"))
+        }
+        return rows
+    }
+
+    func detailContent(components: [RuntimeComponent], version: String? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                RuntimeMark(runtime: runtime, size: 28)
+                    .foregroundStyle(Self.tint(runtime).opacity(Self.intensity))
+                    .accessibilityHidden(true)
+                Text(Self.displayName(runtime))
+                    .font(.headline)
+                    .fixedSize()
+                if let version, !version.isEmpty {
+                    Text(verbatim: version)
+                        .font(.subheadline).monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                        .help(version)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            let rows = detailRows(components: components)
+            if !rows.isEmpty { Divider() }
+            ForEach(rows, id: \.kind) { row in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.title)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    Text(row.value)
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .lineLimit(nil)
+        .padding(14)
+        .frame(width: 340, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     /// The width the mark claims, for a caller budgeting row space before layout.
@@ -268,36 +312,24 @@ struct RuntimeTag: View {
         }
     }
 
-    /// Linkage is independent of the runtime mark and says nothing about
-    /// which framework draws the current window.
-    static func linkedLine(_ frameworks: LinkedFrameworks) -> String? {
-        let names = frameworks.names
-        guard !names.isEmpty else { return nil }
-        let list = ListFormatter.localizedString(byJoining: names)
-        return String(localized: "Links \(list).", comment: "Detail line: which Apple frameworks the app's binary links")
-    }
-
-    /// The line naming what the bundle ships beside its runtime — Qt Quick beside
-    /// Qt Widgets, a CEF browser in a Qt shell — or nil when nothing was found.
-    /// "Ships" rather than "uses": the evidence is what is packaged, not what is
-    /// on screen. See `RuntimeComposition`.
-    static func shipsLine(_ components: [RuntimeComponent]) -> String? {
-        guard !components.isEmpty else { return nil }
-        let list = ListFormatter.localizedString(byJoining: components.map(\.name))
-        return String(localized: "Ships \(list).",
-                      comment: "Detail line: which UI technologies the app's bundle ships beside its runtime, e.g. “Qt Widgets, Qt Quick and CEF”. The names stay Latin.")
-    }
-
-    /// The SDK line under the frameworks line, or nil when the binary recorded
-    /// none. The platform and version are joined before they reach the string so
-    /// a translation places one token rather than reordering two; both halves are
-    /// Apple's own spelling and stay Latin in every language, like the runtime
-    /// names.
-    static func sdkLine(_ sdk: BuildSDK?) -> String? {
-        guard let sdk else { return nil }
-        let name = "\(sdk.platform.displayName) \(sdk.version)"
-        return String(localized: "Built with the \(name) SDK.",
-                      comment: "Detail line: the SDK the app's binary was linked against, e.g. “macOS 27.0”")
+    /// Typical capabilities only. Neither linkage nor bundled components tell
+    /// us how a particular window is drawn.
+    private static func typicalInterface(_ runtime: AppRuntime) -> String? {
+        switch runtime {
+        case .electron: String(localized: "Web content rendered by the bundled Chromium engine.")
+        case .tauri, .wails: String(localized: "Web content shown in the system WebView.")
+        case .mygo: String(localized: "Web content in the system WebView or a custom-drawn interface.")
+        case .fyne, .gio, .gpui, .egui, .flutter: String(localized: "Controls drawn by the framework itself.")
+        case .blood, .nsgo: String(localized: "Native desktop interface.")
+        case .nsh: String(localized: "Native AppKit controls or a custom interface drawn by GPUI.")
+        case .qt: String(localized: "Qt can draw controls with Qt Widgets or Qt Quick.")
+        case .chromium: String(localized: "Web content rendered by Chromium.")
+        case .catalyst: String(localized: "Native iOS controls adapted for the Mac with Mac Catalyst.")
+        case .iOSApp: String(localized: "An iPhone or iPad interface running on Apple silicon.")
+        case .reactNative: String(localized: "React Native maps interface elements to native iOS controls on Apple silicon.")
+        case .native: String(localized: "Native Mac controls with AppKit or SwiftUI.")
+        case .java: nil
+        }
     }
 
     /// The tooltip — and, since the mark has no text, the only place the name of
@@ -305,17 +337,13 @@ struct RuntimeTag: View {
     /// say it.
     static func help(_ runtime: AppRuntime) -> String {
         switch runtime {
+        case .tauri, .mygo, .wails, .egui, .nsh: return displayName(runtime)
         case .electron:  return String(localized: "Built with Electron — it bundles its own copy of Chromium.")
-        case .tauri:     return String(localized: "Built with Tauri — a Rust app drawing into the system WebView.")
-        case .mygo:      return String(localized: "Built with MyGo — a Go app showing its interface in the system WebView or drawing it itself.")
-        case .wails:     return String(localized: "Built with Wails — a Go app showing its interface in the system WebView.")
         case .nsgo:      return String(localized: "Built with NSGo.")
         case .fyne:      return String(localized: "Built with Fyne.")
         case .gio:       return String(localized: "Built with Gio.")
         case .gpui:      return String(localized: "Built with GPUI — the Rust UI framework used by Zed.")
-        case .egui:      return String(localized: "Built with egui — a Rust app drawing its own interface.")
         case .blood:     return String(localized: "Built with Blood’s native UI library.")
-        case .nsh:       return String(localized: "Built with NSH — an interface written in Rust or TSX, run by a Rust engine and drawn with AppKit or GPUI.")
         case .flutter:   return String(localized: "Built with Flutter.")
         case .qt:        return String(localized: "Built with Qt.")
         case .java:      return String(localized: "A Java app, shipping the runtime it needs.")

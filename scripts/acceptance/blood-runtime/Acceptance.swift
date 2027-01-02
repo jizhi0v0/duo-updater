@@ -4,8 +4,22 @@ import DuoUpdaterCore
 
 @main @MainActor
 enum BloodRuntimeProbe {
-    static func main() async throws {
-        _ = NSApplication.shared
+    static func main() {
+        let application = NSApplication.shared
+        application.setActivationPolicy(.accessory)
+        Task { @MainActor in
+            do {
+                try await runProbe()
+                exit(0)
+            } catch {
+                FileHandle.standardError.write(Data("FAIL runtime fixture or interaction\n".utf8))
+                exit(1)
+            }
+        }
+        application.run()
+    }
+
+    static func runProbe() async throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try fm.createDirectory(at: root, withIntermediateDirectories: false)
@@ -123,6 +137,150 @@ enum BloodRuntimeProbe {
         }
     }
 
+    static func checkLinks(_ tag: RuntimeTag, _ names: [String]) {
+        let evidence = tag.detailRows(components: []).filter { $0.kind != .interface }
+        precondition(evidence.map(\.kind) == (names.isEmpty ? [] : [.linked]))
+        if !names.isEmpty {
+            precondition(evidence[0].value == ListFormatter.localizedString(byJoining: names))
+        }
+    }
+
+    static func checkStackLayout(_ native: InstalledApp) {
+        precondition(native.runtime == .native && native.linkedFrameworks == [.appKit, .swiftUI, .webKit])
+        let tag = RuntimeTag(runtime: .native, frameworks: native.linkedFrameworks, buildSDK: native.buildSDK)
+        let rows = tag.detailRows(components: [])
+        precondition(rows.map(\.kind) == [.interface, .linked, .sdk])
+        precondition(rows[0].value == String(localized: "Native Mac controls with AppKit or SwiftUI."))
+        precondition(rows[1].value == ListFormatter.localizedString(byJoining: ["AppKit", "SwiftUI", "WebKit"]))
+        precondition(rows[2].value == "macOS \(native.buildSDK!.version)")
+        print("CASE tech-stack-native-links")
+
+        let bare = RuntimeTag(runtime: .java)
+        precondition(bare.detailRows(components: []).isEmpty)
+        let short = pixels(bare.detailContent(components: [], version: "0.8.0"))
+        let long = pixels(bare.detailContent(components: [], version: String(repeating: "0.8.0-beta.", count: 10)))
+        precondition(short.pixelsWide == long.pixelsWide && long.pixelsHigh >= short.pixelsHigh)
+        precondition(long.pixelsHigh <= short.pixelsHigh + 20 && long.tiffRepresentation != short.tiffRepresentation)
+        precondition(pixels(tag.detailContent(components: [])).pixelsHigh > short.pixelsHigh)
+        for (runtime, engine) in [(AppRuntime.electron, "Chromium"), (.tauri, "WebView")] {
+            let typical = RuntimeTag(runtime: runtime).detailRows(components: [])
+            precondition(typical.map(\.kind) == [.interface] && typical[0].value.contains(engine))
+        }
+        let titles = [String(localized: "Typical interface"), String(localized: "Linked Apple frameworks"),
+                      String(localized: "Bundled components"), String(localized: "Build SDK")]
+        let allRows = tag.detailRows(components: [RuntimeComponent(id: "test", name: "Sample")])
+        precondition(allRows.map(\.title) == titles)
+        let chinese = Bundle(path: Bundle.main.path(forResource: "zh-Hans", ofType: "lproj")!)!
+        let keys = ["Typical interface", "Linked Apple frameworks", "Bundled components", "Build SDK",
+                    "Native AppKit controls or a custom interface drawn by GPUI.", "Native desktop interface."]
+        precondition(keys.map { chinese.localizedString(forKey: $0, value: nil, table: nil) } ==
+            ["典型界面技术", "已链接的 Apple 框架", "随包组件", "构建 SDK",
+             "可使用 AppKit 原生控件，也可由 GPUI 自行绘制界面。", "原生桌面界面。"])
+        print("CASE tech-stack-layout")
+    }
+
+    // Like manual-guidance, read only this process's own windows. There is
+    // no global event posting or need to grant control of another app.
+    struct StackSnapshot {
+        var buttons: [String: AXUIElement] = [:]
+        var labels: [String] = []
+
+        @MainActor
+        static func read() -> Self {
+            var result = Self()
+            func value(_ node: AXUIElement, _ key: String) -> AnyObject? {
+                var output: CFTypeRef?
+                guard AXUIElementCopyAttributeValue(node, key as CFString, &output) == .success else { return nil }
+                return output
+            }
+            func visit(_ node: AXUIElement) {
+                let role = value(node, kAXRoleAttribute) as? String
+                let labels = [kAXDescriptionAttribute, kAXTitleAttribute, kAXValueAttribute]
+                    .compactMap { value(node, $0) as? String }.filter { !$0.isEmpty }
+                switch role {
+                case kAXButtonRole:
+                    for label in labels { result.buttons[label] = node }
+                case kAXStaticTextRole, kAXGroupRole:
+                    result.labels.append(contentsOf: labels)
+                case kAXApplicationRole, kAXMenuBarRole, kAXMenuRole:
+                    return
+                default: break
+                }
+                // SwiftUI exposes the popover as a child of the button that opened it.
+                for child in value(node, kAXChildrenAttribute) as? [AXUIElement] ?? [] { visit(child) }
+            }
+            let own = AXUIElementCreateApplication(getpid())
+            for window in value(own, kAXWindowsAttribute) as? [AXUIElement] ?? [] { visit(window) }
+            return result
+        }
+    }
+
+    static func checkPopover(_ nsh: InstalledApp, _ native: InstalledApp, _ go: InstalledApp,
+                             replacement: InstalledApp, scanner: AppScanner) async throws {
+        func tag(_ app: InstalledApp) -> RuntimeTag {
+            RuntimeTag(runtime: app.runtime!, bundle: app.path, frameworks: app.linkedFrameworks, buildSDK: app.buildSDK)
+        }
+        let host = NSHostingView(rootView: tag(nsh))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 80),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+        window.center()
+        window.orderFrontRegardless()
+
+        func wait(_ message: String, until ready: (StackSnapshot) -> Bool) async throws {
+            for _ in 0..<120 {
+                let state = StackSnapshot.read()
+                if ready(state) { return }
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            fatalError(message)
+        }
+        func open(_ app: InstalledApp, version: String? = nil) async throws {
+            host.rootView = tag(app)
+            let runtime = app.runtime!
+            let label = RuntimeTag.help(runtime)
+            try await wait("Previous detail stayed open or mark missing") {
+                $0.buttons[label] != nil && !$0.labels.joined().contains(String(localized: "Build SDK"))
+            }
+            // Let AppKit finish dismissing the previous popover before pressing the mark again.
+            try await Task.sleep(for: .milliseconds(350))
+            let button = StackSnapshot.read().buttons[label]!
+            precondition(AXUIElementPerformAction(button, kAXPressAction as CFString) == .success)
+            let components = RuntimeComposition.read(runtime, bundleAt: app.path)
+            let rows = tag(app).detailRows(components: components)
+            precondition(rows.last?.kind == .sdk)
+            try await wait("Missing or stale runtime detail for \(runtime.rawValue)") { snapshot in
+                let text = snapshot.labels.joined(separator: "\n")
+                guard text.contains(RuntimeTag.displayName(runtime)),
+                      rows.allSatisfy({ row in
+                          snapshot.labels.contains { $0.contains(row.title) && $0.contains(row.value) }
+                      }) else { return false }
+                if let version, !text.contains(version) { return false }
+                if !components.contains(where: { $0.name == "WKWebView" }) && text.contains("WKWebView") { return false }
+                if components.isEmpty && text.contains(String(localized: "Bundled components")) {
+                    return false
+                }
+                return runtime == .nsgo || !text.contains("0.8.0")
+            }
+        }
+        try await open(nsh)
+        try await open(native)
+        try await open(go, version: "0.8.0")
+        try await open(nsh)
+        // A second NSH bundle, then a rescan of the original path after replacement.
+        try await open(replacement)
+        let path = "Contents/MacOS/blood"
+        try Data(contentsOf: replacement.path.appendingPathComponent(path))
+            .write(to: nsh.path.appendingPathComponent(path), options: .atomic)
+        let refreshed = scanner.scan(bundlesAt: [nsh.path])[0]
+        precondition(refreshed.runtime == .nsh && refreshed.linkedFrameworks == [.appKit])
+        precondition(RuntimeComposition.read(.nsh, bundleAt: refreshed.path).map(\.name) == ["GPUI"])
+        try await open(refreshed)
+        print("CASE tech-stack-popover-refresh")
+    }
+
     static func checkFrameworkDetails(_ source: InstalledApp, scanner: AppScanner) throws {
         let fm = FileManager.default
         let bundle = source.path.deletingLastPathComponent().appendingPathComponent("PackagedToolkit.app", isDirectory: true)
@@ -137,13 +295,12 @@ enum BloodRuntimeProbe {
             let row = rows[0]
             precondition(row.runtime == runtime && row.electronUpdate?.url == feed)
             precondition(row.linkedFrameworks.names == ["AppKit", "WebKit"])
-            let linked = RuntimeTag.linkedLine(row.linkedFrameworks)
-            precondition(linked?.contains("AppKit") == true && linked?.contains("WebKit") == true)
             let tag = RuntimeTag(runtime: row.runtime!, frameworks: row.linkedFrameworks)
+            checkLinks(tag, ["AppKit", "WebKit"])
             let empty = RuntimeTag(runtime: runtime)
             precondition(pixels(tag.detailContent(components: [])).pixelsHigh > pixels(empty.detailContent(components: [])).pixelsHigh)
         }
-        precondition(RuntimeTag.linkedLine([]) == nil)
+        checkLinks(RuntimeTag(runtime: .native), [])
         verify(scanner, .tauri)
         try directory("Resources/app")
         try Data("{}".utf8).write(to: contents.appendingPathComponent("Resources/app/package.json"))
@@ -194,7 +351,7 @@ enum BloodRuntimeProbe {
             let row = reader.scan(bundlesAt: [outer])[0]
             precondition(row.path == outer && row.runtime == .electron && row.linkedFrameworks == [.appKit])
             let tag = RuntimeTag(runtime: .electron, frameworks: row.linkedFrameworks)
-            precondition(tag.detailLines(components: []) == [String(localized: "Links \("AppKit").")])
+            checkLinks(tag, ["AppKit"])
         }
         print("CASE nested-framework-links")
     }
@@ -215,9 +372,7 @@ enum BloodRuntimeProbe {
                 let row = reader.scan(bundlesAt: [outer])[0]
                 precondition(row.path == outer && row.runtime == expected && row.linkedFrameworks.names == names)
                 let tag = RuntimeTag(runtime: expected, frameworks: row.linkedFrameworks)
-                let list = ListFormatter.localizedString(byJoining: names)
-                let lines = names.isEmpty ? [] : [String(localized: "Links \(list).")]
-                precondition(tag.detailLines(components: []) == lines)
+                checkLinks(tag, names)
             }
         }
         check(.iOSApp, names: ["AppKit", "WebKit"])
@@ -608,12 +763,17 @@ enum BloodRuntimeProbe {
                 let tag = RuntimeTag(runtime: runtime, frameworks: app.linkedFrameworks)
                 let links = ListFormatter.localizedString(byJoining: ["AppKit", "WebKit"])
                 let ships = ListFormatter.localizedString(byJoining: ["GPUI", "WKWebView"])
-                precondition(tag.detailLines(components: shipped) == [
-                    String(localized: "Links \(links)."), String(localized: "Ships \(ships).")
-                ])
+                let rows = tag.detailRows(components: shipped)
+                precondition(rows.map(\.kind) == [.interface, .linked, .bundled])
+                precondition(rows[0].value.contains("AppKit") && rows[0].value.contains("GPUI"))
+                precondition(rows[1].value == links && rows[2].value == ships)
                 let combined = pixels(tag.detailContent(components: shipped))
                 precondition(combined.pixelsHigh > pixels(tag.detailContent(components: [])).pixelsHigh)
                 print("CASE linked-and-shipped")
+                let nativeWeb = try sample("nativeWeb")
+                checkStackLayout(nativeWeb)
+                try await checkPopover(app, nativeWeb, sample("nsgo"),
+                                       replacement: sample("nshLocal"), scanner: scanner)
             }
         }
         precondition(RuntimeComposition.read(.gpui, bundleAt: rust.path).map(\.name) == ["WKWebView"])

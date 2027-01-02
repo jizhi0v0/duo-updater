@@ -22,7 +22,7 @@ cp "$testdir/Acceptance.swift" "$stage/Sources/"
 ditto DuoUpdaterCore "$stage/DuoUpdaterCore"
 cp "$testdir/ProviderProbe.swift" "$stage/DuoUpdaterCore/Sources/DuoUpdaterCore/"
 mkdir "$stage/Fixtures"
-for kind in old new native partial nsh nsgo fyne gio moduleOnly cross both mygoLoop collision rust painter gpuiOnly seam pathOnly wrongImpl conflict docOnly custom wry \
+for kind in old new native nativeWeb partial nsh nsgo fyne gio moduleOnly cross both mygoLoop collision rust painter gpuiOnly seam pathOnly wrongImpl conflict docOnly custom wry \
     fyneOnly gioOnly nsgoEntry fyneEntry gioEntry corePair plainPair noLoop owned dual v1 v3 v3Both noKit tauriOnly backendOnly nshWeb nshLocal wgpu unsupported \
     mixed oldData badAddress badLength badColumn badLine duplicate standaloneNSH noAssertion \
     foreignRecords eguiDecoy tauriDocs tauriLinks tauriAssigned gpuiLinks fakeBackend fakeCore \
@@ -30,12 +30,13 @@ for kind in old new native partial nsh nsgo fyne gio moduleOnly cross both mygoL
     alias noWebKitMixed webKitMixed v3Logger twoMajors tauriMixed vendoredDocs \
     v2Direct v2DirectBoth tauriSplit tauriTwoPairs tauriNewPair tauriOldPair tauriBeforeNSH tauriBeforePartialNSH; do
     case "$kind" in
-        old|new|native|partial) fixture=Fixture.c ;;
+        old|new|native|nativeWeb|partial) fixture=Fixture.c ;;
         *) fixture=RuntimeFixture.c ;;
     esac
     extra=()
     case "$kind" in nshWeb|custom|corePair|plainPair|wry|tauriOnly|backendOnly|noTauriVersion|tauriDocs|tauriLinks|tauriAssigned|gpuiLinks|fakeBackend|fakeCore|vendored|vendoredPair|vendoredForeign|unownedVersion|webKitMixed|tauriMixed|vendoredDocs|tauriSplit|tauriTwoPairs|tauriNewPair|tauriOldPair|tauriBeforeNSH|tauriBeforePartialNSH) extra=(-Wl,-needed_framework,WebKit) ;; esac
     case "$kind" in
+        nativeWeb) extra=(-DFIXTURE_native -Wl,-needed_framework,SwiftUI -Wl,-needed_framework,WebKit) ;;
         oldData) extra=(-Wl,-no_data_const -Wl,-no_fixup_chains) ;;
         rust|painter) extra=(-Wl,-no_fixup_chains) ;;
         seam|mixed) extra=(-Wl,-fixup_chains) ;;

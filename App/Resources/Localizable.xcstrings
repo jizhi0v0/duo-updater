@@ -45189,67 +45189,1026 @@
         }
       }
     },
-    "Built with MyGo — a Go app showing its interface in the system WebView or drawing it itself.": {
-      "extractionState": "manual",
+    "Typical interface": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mit MyGo gebaut – eine Go-App, die ihre Oberfläche in der System-WebView zeigt oder selbst zeichnet."
+            "value": "Typische Benutzeroberfläche"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hecha con MyGo: una app en Go que muestra su interfaz en el WebView del sistema o la dibuja ella misma."
+            "value": "Interfaz habitual"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Conçue avec MyGo — une app Go qui affiche son interface dans la WebView du système ou la dessine elle-même."
+            "value": "Interface type"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Creata con MyGo: un’app Go che mostra la sua interfaccia nella WebView di sistema o la disegna da sé."
+            "value": "Interfaccia tipica"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "MyGo 製 — システムの WebView で画面を表示するか、自前で描画する Go アプリです。"
+            "value": "一般的な UI 技術"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Feito com MyGo — um app em Go que mostra sua interface na WebView do sistema ou a desenha por conta própria."
+            "value": "Interface típica"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Сделано на MyGo — приложение на Go, которое показывает интерфейс в системном WebView или рисует его само."
+            "value": "Типичный интерфейс"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "MyGo ile geliştirildi — arayüzünü sistem WebView’unda gösteren ya da kendisi çizen bir Go uygulaması."
+            "value": "Tipik arayüz"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "用 MyGo 构建 —— 界面用系统 WebView 显示或由自己绘制的 Go 程序。"
+            "value": "典型界面技术"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "以 MyGo 建構——以系統 WebView 顯示介面或自行繪製介面的 Go App。"
+            "value": "常見介面技術"
+          }
+        }
+      }
+    },
+    "Linked Apple frameworks": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verknüpfte Apple-Frameworks"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frameworks de Apple enlazados"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frameworks Apple liés"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Framework Apple collegati"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リンクされた Apple フレームワーク"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frameworks da Apple vinculados"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Связанные фреймворки Apple"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bağlı Apple çerçeveleri"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已链接的 Apple 框架"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已連結的 Apple 框架"
+          }
+        }
+      }
+    },
+    "Bundled components": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mitgelieferte Komponenten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Componentes incluidos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Composants inclus"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Componenti inclusi"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同梱コンポーネント"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Componentes incluídos"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Компоненты в составе приложения"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paketle gelen bileşenler"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "随包组件"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隨附元件"
+          }
+        }
+      }
+    },
+    "Build SDK": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beim Build verwendetes SDK"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SDK de compilación"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SDK de compilation"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SDK di compilazione"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ビルド時の SDK"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SDK de compilação"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SDK сборки"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Derleme SDK’sı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "构建 SDK"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "建置 SDK"
+          }
+        }
+      }
+    },
+    "Web content rendered by the bundled Chromium engine.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Webinhalte, die das mitgelieferte Chromium darstellt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contenido web mostrado con el motor Chromium incluido."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contenu web affiché par le moteur Chromium intégré."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contenuti web visualizzati dal motore Chromium incluso."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同梱の Chromium エンジンで Web コンテンツを表示します。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conteúdo web renderizado pelo mecanismo Chromium incluído."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Веб-контент отображается встроенным движком Chromium."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Birlikte gelen Chromium motoruyla görüntülenen web içeriği."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通过随包的 Chromium 引擎显示网页界面。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "透過隨附的 Chromium 引擎顯示網頁介面。"
+          }
+        }
+      }
+    },
+    "Web content shown in the system WebView.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Webinhalte in der WebView des Systems."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contenido web en la WebView del sistema."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contenu web dans la WebView du système."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contenuti web nella WebView di sistema."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "システムの WebView で Web コンテンツを表示します。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conteúdo web na WebView do sistema."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Веб-контент в системном WebView."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sistemin WebView bileşeninde gösterilen web içeriği."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通过系统 WebView 显示网页界面。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "透過系統 WebView 顯示網頁介面。"
+          }
+        }
+      }
+    },
+    "Web content in the system WebView or a custom-drawn interface.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Webinhalte in der WebView des Systems oder eine selbst gezeichnete Oberfläche."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contenido web en la WebView del sistema o una interfaz dibujada por el propio framework."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contenu web dans la WebView du système ou interface dessinée par le framework."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contenuti web nella WebView di sistema o interfaccia disegnata dal framework."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "システムの WebView で表示する Web コンテンツ、または独自描画の UI。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conteúdo web na WebView do sistema ou interface desenhada pelo próprio framework."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Веб-контент в системном WebView или собственная отрисовка интерфейса."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sistemin WebView bileşeninde web içeriği veya özel çizilen bir arayüz."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可通过系统 WebView 显示网页界面，也可自行绘制界面。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可透過系統 WebView 顯示網頁介面，也可自行繪製介面。"
+          }
+        }
+      }
+    },
+    "Controls drawn by the framework itself.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Framework zeichnet die Steuerelemente selbst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El propio framework dibuja los controles."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le framework dessine lui-même les commandes."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il framework disegna direttamente i controlli."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フレームワークが独自に描画するコントロール。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controles desenhados pelo próprio framework."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Фреймворк сам рисует элементы управления."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çerçevenin kendi çizdiği denetimler."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "由框架自行绘制控件。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "由框架自行繪製控制項。"
+          }
+        }
+      }
+    },
+    "Native AppKit controls or a custom interface drawn by GPUI.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native AppKit-Steuerelemente oder eine von GPUI gezeichnete Oberfläche."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controles nativos de AppKit o una interfaz dibujada por GPUI."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Commandes natives AppKit ou interface dessinée par GPUI."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controlli nativi AppKit o interfaccia disegnata da GPUI."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AppKit のネイティブコントロール、または GPUI が独自に描画する UI。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controles nativos do AppKit ou interface desenhada pelo GPUI."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Стандартные элементы AppKit или интерфейс, отрисованный GPUI."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yerel AppKit denetimleri veya GPUI ile çizilen özel bir arayüz."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可使用 AppKit 原生控件，也可由 GPUI 自行绘制界面。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可使用 AppKit 原生控制項，也可由 GPUI 自行繪製介面。"
+          }
+        }
+      }
+    },
+    "Native Mac controls with AppKit or SwiftUI.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native Mac-Steuerelemente mit AppKit oder SwiftUI."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controles nativos de Mac con AppKit o SwiftUI."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Commandes Mac natives avec AppKit ou SwiftUI."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controlli nativi del Mac con AppKit o SwiftUI."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AppKit または SwiftUI による Mac のネイティブコントロール。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controles nativos do Mac com AppKit ou SwiftUI."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Стандартные элементы Mac на AppKit или SwiftUI."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AppKit veya SwiftUI ile yerel Mac denetimleri."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AppKit 或 SwiftUI 提供的 Mac 原生控件。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AppKit 或 SwiftUI 提供的 Mac 原生控制項。"
+          }
+        }
+      }
+    },
+    "Web content rendered by Chromium.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Von Chromium dargestellte Webinhalte."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contenido web mostrado por Chromium."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contenu web affiché par Chromium."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contenuti web visualizzati da Chromium."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chromium で Web コンテンツを表示します。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conteúdo web renderizado pelo Chromium."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Веб-контент отображается с помощью Chromium."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chromium ile görüntülenen web içeriği."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通过 Chromium 显示网页内容。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "透過 Chromium 顯示網頁內容。"
+          }
+        }
+      }
+    },
+    "Qt can draw controls with Qt Widgets or Qt Quick.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qt kann Steuerelemente mit Qt Widgets oder Qt Quick zeichnen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qt puede dibujar controles con Qt Widgets o Qt Quick."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qt peut dessiner les commandes avec Qt Widgets ou Qt Quick."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qt può disegnare i controlli con Qt Widgets o Qt Quick."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qt は Qt Widgets や Qt Quick でコントロールを描画できます。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Qt pode desenhar controles com Qt Widgets ou Qt Quick."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qt может рисовать элементы управления с помощью Qt Widgets или Qt Quick."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qt, denetimleri Qt Widgets veya Qt Quick ile çizebilir."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qt 可通过 Qt Widgets 或 Qt Quick 绘制控件。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qt 可透過 Qt Widgets 或 Qt Quick 繪製控制項。"
+          }
+        }
+      }
+    },
+    "Native iOS controls adapted for the Mac with Mac Catalyst.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit Mac Catalyst an den Mac angepasste native iOS-Steuerelemente."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controles nativos de iOS adaptados al Mac con Mac Catalyst."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Commandes iOS natives adaptées au Mac avec Mac Catalyst."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controlli nativi iOS adattati al Mac con Mac Catalyst."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac Catalyst で Mac 向けに調整された iOS のネイティブコントロール。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controles nativos do iOS adaptados ao Mac com o Mac Catalyst."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Стандартные элементы iOS, адаптированные для Mac с помощью Mac Catalyst."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac Catalyst ile Mac’e uyarlanan yerel iOS denetimleri."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通过 Mac Catalyst 适配 Mac 的 iOS 原生控件。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "透過 Mac Catalyst 適用於 Mac 的 iOS 原生控制項。"
+          }
+        }
+      }
+    },
+    "An iPhone or iPad interface running on Apple silicon.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine iPhone- oder iPad-Oberfläche auf einem Mac mit Apple-Chip."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interfaz de iPhone o iPad en un Mac con chip de Apple."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interface d’iPhone ou d’iPad sur un Mac avec puce Apple."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interfaccia per iPhone o iPad su Mac con chip Apple."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple シリコン搭載 Mac で動作する iPhone または iPad の UI。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interface de iPhone ou iPad em um Mac com chip da Apple."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Интерфейс iPhone или iPad на Mac с чипом Apple."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple çipli Mac’te çalışan iPhone veya iPad arayüzü."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在搭载 Apple 芯片的 Mac 上运行的 iPhone 或 iPad 界面。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在搭載 Apple 晶片的 Mac 上執行的 iPhone 或 iPad 介面。"
+          }
+        }
+      }
+    },
+    "React Native maps interface elements to native iOS controls on Apple silicon.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "React Native bildet Oberflächenelemente auf Apple-Chips auf native iOS-Steuerelemente ab."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En equipos con chip de Apple, React Native traduce los elementos de la interfaz a controles nativos de iOS."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sur puce Apple, React Native associe les éléments de l’interface à des commandes iOS natives."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sui chip Apple, React Native associa gli elementi dell’interfaccia ai controlli nativi di iOS."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple シリコン上で React Native が UI 要素を iOS のネイティブコントロールに対応付けます。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em chips da Apple, o React Native associa elementos da interface a controles nativos do iOS."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На чипах Apple React Native сопоставляет элементы интерфейса со стандартными элементами iOS."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "React Native, Apple çiplerinde arayüz öğelerini yerel iOS denetimleriyle eşleştirir."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Apple 芯片上，React Native 将界面元素映射到 iOS 原生控件。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Apple 晶片上，React Native 將介面元素對應至 iOS 原生控制項。"
+          }
+        }
+      }
+    },
+    "Native desktop interface.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native Desktop-Oberfläche."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interfaz de escritorio nativa."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interface de bureau native."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interfaccia desktop nativa."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ネイティブのデスクトップ UI。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interface nativa de desktop."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нативный интерфейс для настольных систем."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yerel masaüstü arayüzü."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生桌面界面。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生桌面介面。"
           }
         }
       }
@@ -45319,71 +46278,6 @@
         }
       }
     },
-    "Built with NSH — an interface written in Rust or TSX, run by a Rust engine and drawn with AppKit or GPUI.": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mit NSH gebaut – eine in Rust oder TSX geschriebene Oberfläche, ausgeführt von einer Rust-Engine und gezeichnet mit AppKit oder GPUI."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hecha con NSH: una interfaz escrita en Rust o TSX, ejecutada por un motor en Rust y dibujada con AppKit o GPUI."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Conçue avec NSH — une interface écrite en Rust ou TSX, exécutée par un moteur Rust et dessinée avec AppKit ou GPUI."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Creata con NSH: un’interfaccia scritta in Rust o TSX, eseguita da un motore Rust e disegnata con AppKit o GPUI."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "NSH 製 — Rust または TSX で書かれた画面を Rust エンジンが動かし、AppKit または GPUI で描画します。"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feito com NSH — uma interface escrita em Rust ou TSX, executada por um motor em Rust e desenhada com AppKit ou GPUI."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Сделано на NSH — интерфейс на Rust или TSX, который исполняет движок на Rust и рисует через AppKit или GPUI."
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "NSH ile geliştirildi — Rust veya TSX ile yazılmış, bir Rust motorunca çalıştırılan ve AppKit ya da GPUI ile çizilen bir arayüz."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "用 NSH 构建 —— 界面用 Rust 或 TSX 编写，由 Rust 引擎运行，经 AppKit 或 GPUI 绘制。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "以 NSH 建構——介面以 Rust 或 TSX 撰寫，由 Rust 引擎執行，透過 AppKit 或 GPUI 繪製。"
-          }
-        }
-      }
-    },
     "Built with Qt.": {
       "extractionState": "manual",
       "localizations": {
@@ -45445,266 +46339,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "以 Qt 建構。"
-          }
-        }
-      }
-    },
-    "Built with Tauri — a Rust app drawing into the system WebView.": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mit Tauri gebaut – eine Rust-App, die die System-WebView nutzt."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hecha con Tauri: una app en Rust que dibuja en el WebView del sistema."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Conçue avec Tauri — une app Rust qui dessine dans la WebView du système."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Creata con Tauri: un’app Rust che disegna nella WebView di sistema."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tauri 製 — システムの WebView に描画する Rust アプリです。"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feito com Tauri — um app em Rust que desenha na WebView do sistema."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Сделано на Tauri — приложение на Rust, рисующее в системном WebView."
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tauri ile geliştirildi — sistem WebView’una çizim yapan bir Rust uygulaması."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "用 Tauri 构建 —— 把界面画在系统 WebView 里的 Rust 程序。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "以 Tauri 建構——在系統 WebView 中繪製介面的 Rust App。"
-          }
-        }
-      }
-    },
-    "Built with Wails — a Go app showing its interface in the system WebView.": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mit Wails gebaut – eine Go-App, die ihre Oberfläche in der System-WebView zeigt."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hecha con Wails: una app en Go que muestra su interfaz en el WebView del sistema."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Conçue avec Wails — une app Go qui affiche son interface dans la WebView du système."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Creata con Wails: un’app Go che mostra la sua interfaccia nella WebView di sistema."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wails 製 — システムの WebView で画面を表示する Go アプリです。"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feito com Wails — um app em Go que mostra sua interface na WebView do sistema."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Сделано на Wails — приложение на Go, которое показывает интерфейс в системном WebView."
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wails ile geliştirildi — arayüzünü sistem WebView’unda gösteren bir Go uygulaması."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "用 Wails 构建 —— 界面用系统 WebView 显示的 Go 程序。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "以 Wails 建構——以系統 WebView 顯示介面的 Go App。"
-          }
-        }
-      }
-    },
-    "Built with egui — a Rust app drawing its own interface.": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mit egui gebaut – eine Rust-App, die ihre Oberfläche selbst zeichnet."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hecha con egui: una app en Rust que dibuja su propia interfaz."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Conçue avec egui — une app Rust qui dessine sa propre interface."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Creata con egui: un’app Rust che disegna da sé la sua interfaccia."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "egui 製 — 画面を自前で描画する Rust アプリです。"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feito com egui — um app em Rust que desenha a própria interface."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Сделано на egui — приложение на Rust, которое само рисует свой интерфейс."
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "egui ile geliştirildi — arayüzünü kendisi çizen bir Rust uygulaması."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "用 egui 构建 —— 界面由自己绘制的 Rust 程序。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "以 egui 建構——自行繪製介面的 Rust App。"
-          }
-        }
-      }
-    },
-    "Built with the %@ SDK.": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mit dem %@ SDK gebaut."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Compilada con el SDK de %@."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Compilée avec le SDK %@."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Creata con l’SDK %@."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ SDK でビルドされています。"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Criado com o SDK %@."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Собрано с SDK %@."
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ SDK’sı ile geliştirildi."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "使用 %@ SDK 编译。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "以 %@ SDK 建構。"
           }
         }
       }
@@ -67965,71 +68599,6 @@
         }
       }
     },
-    "Links %@.": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Verwendet %@."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enlaza con %@."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Utilise %@."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Usa %@."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@をリンクしています。"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Usa %@."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Использует %@."
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kullandığı: %@."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "链接了 %@。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "連結 %@。"
-          }
-        }
-      }
-    },
     "Loading versions…": {
       "extractionState": "manual",
       "localizations": {
@@ -86993,72 +87562,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Shell"
-          }
-        }
-      }
-    },
-    "Ships %@.": {
-      "comment": "Detail line: which UI technologies the app's bundle ships beside its runtime, e.g. “Qt Widgets, Qt Quick and CEF”. The names stay Latin.",
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enthält %@."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Incluye %@."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Contient %@."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Include %@."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@を同梱しています。"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inclui %@."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Содержит %@."
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "İçerdiği: %@."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "打包了 %@。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "打包了 %@。"
           }
         }
       }

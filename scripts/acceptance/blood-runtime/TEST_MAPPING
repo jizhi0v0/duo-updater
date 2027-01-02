@@ -27,6 +27,8 @@
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Support/RuntimeArtwork.swift"
   ],
   "presubmit": [
+    "toolkit-linked-detail",
+    "toolkit-electron-priority",
     "go-framework-badges",
     "go-loop-conflicts",
     "wails-entry-version",

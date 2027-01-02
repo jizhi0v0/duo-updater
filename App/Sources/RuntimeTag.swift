@@ -21,13 +21,10 @@ struct RuntimeTag: View {
     /// runtime's own version lives inside it. Nil where there is no real app behind
     /// the mark.
     var bundle: URL?
-    /// What the app's binary actually links, shown in the click-through detail for
-    /// the cases where the runtime label alone is not the whole answer. Empty is
-    /// normal — nothing is claimed when nothing was read.
+    /// Apple UI frameworks linked by the executable, shown for every runtime
+    /// when the scan found evidence of linkage.
     var frameworks: LinkedFrameworks = []
-    /// The SDK the same binary was linked against, shown in the click-through
-    /// detail for every runtime — unlike `frameworks`, it is not implied by any of
-    /// the labels. Nil shows nothing.
+    /// The SDK the same binary was linked against. Nil shows nothing.
     var buildSDK: BuildSDK?
     /// Edge of the square the mark is drawn in. The default suits a list row; the
     /// workbench's detail header sets it larger to sit beside a `.title2` name.
@@ -102,7 +99,7 @@ struct RuntimeTag: View {
     /// hovering because a macOS tooltip waits out the system's own delay before it
     /// appears — long enough that the answer arrives after the question has been
     /// abandoned. The tooltip is still there for anyone who does hover.
-    private var detail: some View {
+    var detail: some View {
         HStack(alignment: .top, spacing: 12) {
             RuntimeMark(runtime: runtime, size: 30)
                 .foregroundStyle(Self.tint(runtime).opacity(Self.intensity))
@@ -119,19 +116,21 @@ struct RuntimeTag: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                if let linked = Self.linkedLine(runtime, frameworks) {
+                let linked = Self.linkedLine(frameworks)
+                let shipped = Self.shipsLine(components)
+                if let linked {
                     Text(linked)
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 2)
                 }
-                if let shipped = Self.shipsLine(components) {
+                if let shipped {
                     Text(shipped)
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, Self.linkedLine(runtime, frameworks) == nil ? 2 : 0)
+                        .padding(.top, linked == nil ? 2 : 0)
                 }
                 if let sdk = Self.sdkLine(buildSDK) {
                     Text(sdk)
@@ -140,8 +139,7 @@ struct RuntimeTag: View {
                         .fixedSize(horizontal: false, vertical: true)
                         // The same gap below the description the frameworks line
                         // takes, whichever line comes first.
-                        .padding(.top, Self.linkedLine(runtime, frameworks) == nil
-                                 && Self.shipsLine(components) == nil ? 2 : 0)
+                        .padding(.top, linked == nil && shipped == nil ? 2 : 0)
                 }
             }
         }
@@ -279,18 +277,9 @@ struct RuntimeTag: View {
         }
     }
 
-    /// The frameworks line under the description, or nil where it would say
-    /// nothing useful.
-    ///
-    /// Only for the two labels that genuinely under-describe an app. "Native"
-    /// covers an AppKit app, an AppKit-plus-SwiftUI app and an app drawing every
-    /// pixel itself on top of both — half the native apps on a normal machine link
-    /// both frameworks, so the one-word label is the start of the answer rather
-    /// than all of it. Catalyst gets it because UIKit is the interesting part.
-    /// Everything else is already named by its runtime, and "Links AppKit" under
-    /// "Electron" is true, unsurprising and pure noise.
-    static func linkedLine(_ runtime: AppRuntime, _ frameworks: LinkedFrameworks) -> String? {
-        guard runtime == .native || runtime == .catalyst else { return nil }
+    /// Linkage is independent of the runtime mark and says nothing about
+    /// which framework draws the current window.
+    static func linkedLine(_ frameworks: LinkedFrameworks) -> String? {
         let names = frameworks.names
         guard !names.isEmpty else { return nil }
         let list = ListFormatter.localizedString(byJoining: names)

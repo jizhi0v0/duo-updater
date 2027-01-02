@@ -118,6 +118,7 @@ public struct LinkedFrameworks: OptionSet, Sendable, Hashable, Codable {
     public static let swiftUI = LinkedFrameworks(rawValue: 1 << 1)
     /// UIKit, whether through Catalyst's `/System/iOSSupport` or an iOS binary.
     public static let uiKit = LinkedFrameworks(rawValue: 1 << 2)
+    public static let webKit = LinkedFrameworks(rawValue: 1 << 3)
 
     /// In a fixed order, so a row does not reshuffle its own description between
     /// launches the way an unordered set would.
@@ -126,6 +127,7 @@ public struct LinkedFrameworks: OptionSet, Sendable, Hashable, Codable {
         if contains(.appKit) { names.append("AppKit") }
         if contains(.swiftUI) { names.append("SwiftUI") }
         if contains(.uiKit) { names.append("UIKit") }
+        if contains(.webKit) { names.append("WebKit") }
         return names
     }
 }
@@ -424,27 +426,10 @@ public enum AppRuntimeDetector {
             Reading(runtime: runtime, frameworks: frameworks, binary: executable)
         }
 
-        // Electron. The framework name is the obvious marker and the wrong one to
-        // stop at: QQ ships it renamed to `QQNT.framework`, and the renamed case is
-        // not rare enough to ignore. What an Electron app cannot do without is its
-        // JavaScript payload, so the packaged (`app.asar`) and unpacked
-        // (`Resources/app/package.json`, which is what VS Code and QQ both ship)
-        // forms are checked too, along with electron-builder's own update
-        // descriptor — the same file `ElectronUpdateConfig` reads.
-        //
-        // Deliberately NOT the helper processes: `<name> Helper (Renderer).app` in
-        // `Contents/Frameworks` looks like the perfect Electron marker and is not
-        // one — CEF lays its helpers out identically (Spotify, CapCut), so keying
-        // on it would file every embedded-Chromium app under Electron.
-        let electronMarkers = [
-            "Resources/app.asar",
-            "Resources/app-update.yml",
-            "Resources/app/package.json",
-        ]
+        // Electron can rename its framework. Its packed payload is also
+        // distinctive, while CEF uses the same helper names as Electron.
         if frameworkNames.contains("Electron Framework.framework")
-            || electronMarkers.contains(where: {
-                fm.fileExists(atPath: contents.appendingPathComponent($0).path)
-            }) {
+            || fm.fileExists(atPath: contents.appendingPathComponent("Resources/app.asar").path) {
             return reading(.electron)
         }
 
@@ -467,6 +452,14 @@ public enum AppRuntimeDetector {
         }
 
         if isJavaBundle(contents: contents, infoPlist: infoPlist, fm: fm) { return reading(.java) }
+
+        // An unpacked app (QQ, VS Code) or electron-builder descriptor
+        // can identify renamed Electron, but can also belong to a component
+        // inside an app packaged with one of the toolkits above.
+        if fm.fileExists(atPath: contents.appendingPathComponent("Resources/app-update.yml").path)
+            || fm.fileExists(atPath: contents.appendingPathComponent("Resources/app/package.json").path) {
+            return reading(.electron)
+        }
 
         // A Chromium shell that isn't Electron. Chrome, its forks and CEF all name
         // the framework "<product> Framework.framework" — Google Chrome Framework,
@@ -568,7 +561,7 @@ public enum AppRuntimeDetector {
                 // A separate version lookup can only veto that proof.
                 infoPlist["LSRequiresCarbon"] as? Bool == true
                     && infoPlist["CSResourcesFileMapped"] as? Bool == true
-                    && MachOImports.links(libraries, framework: "WebKit")
+                    && frameworks.contains(.webKit)
                     && (carriesTauriCrate?(bundleURL) ?? (RuntimeVersion.read(
                         .tauri, bundleAt: bundleURL, scanningBinaries: true, pinned: image) != nil))
             }
@@ -580,7 +573,7 @@ public enum AppRuntimeDetector {
                 || fm.fileExists(atPath: contents.appendingPathComponent("Resources/nsh/app.json").path) {
                 return reading(.nsh)
             }
-            if crates.contains(.tauri), MachOImports.links(libraries, framework: "WebKit") {
+            if crates.contains(.tauri), frameworks.contains(.webKit) {
                 return reading(.tauri)
             }
             if crates.isSuperset(of: [.gpui, .egui]) { return reading(nil) }
@@ -601,7 +594,7 @@ public enum AppRuntimeDetector {
         // the 161 bundles on the machine this was written on (86 native, 1
         // catalyst, 4 unlabelled). The version that recomputed it here cost +15ms
         // on that sweep and +6ms on a 60-app one, against +0.4ms for the retry
-        // below. `frameworks(in:)` is three substring scans over a load-command
+        // below. `frameworks(in:)` is four substring scans over a load-command
         // list that runs to hundreds of entries, which is cheap once per bundle and
         // is not free twice.
         if let verdict = linkVerdict(libraries, frameworks: frameworks, binary: executable) { return verdict }
@@ -866,6 +859,7 @@ public enum AppRuntimeDetector {
         if MachOImports.links(libraries, framework: "AppKit") { found.insert(.appKit) }
         if MachOImports.links(libraries, framework: "SwiftUI") { found.insert(.swiftUI) }
         if MachOImports.links(libraries, framework: "UIKit") { found.insert(.uiKit) }
+        if MachOImports.links(libraries, framework: "WebKit") { found.insert(.webKit) }
         return found
     }
 

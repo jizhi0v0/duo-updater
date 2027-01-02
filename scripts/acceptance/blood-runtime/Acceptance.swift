@@ -123,6 +123,64 @@ enum BloodRuntimeProbe {
         }
     }
 
+    static func checkFrameworkDetails(_ source: InstalledApp, scanner: AppScanner) throws {
+        let fm = FileManager.default
+        let bundle = source.path.deletingLastPathComponent().appendingPathComponent("PackagedToolkit.app", isDirectory: true)
+        try fm.copyItem(at: source.path, to: bundle)
+        let contents = bundle.appendingPathComponent("Contents")
+        func directory(_ path: String) throws {
+            try fm.createDirectory(at: contents.appendingPathComponent(path), withIntermediateDirectories: true)
+        }
+        func verify(_ reader: AppScanner, _ runtime: AppRuntime, feed: String? = nil) {
+            let rows = reader.scan(bundlesAt: [bundle])
+            precondition(rows.count == 1 && rows[0].path == bundle)
+            let row = rows[0]
+            precondition(row.runtime == runtime && row.electronUpdate?.url == feed)
+            precondition(row.linkedFrameworks.names == ["AppKit", "WebKit"])
+            let linked = RuntimeTag.linkedLine(row.linkedFrameworks)
+            precondition(linked?.contains("AppKit") == true && linked?.contains("WebKit") == true)
+            let tag = RuntimeTag(runtime: row.runtime!, frameworks: row.linkedFrameworks)
+            let empty = RuntimeTag(runtime: runtime)
+            precondition(pixels(tag.detail).pixelsHigh > pixels(empty.detail).pixelsHigh)
+        }
+        precondition(RuntimeTag.linkedLine([]) == nil)
+        verify(scanner, .tauri)
+        try directory("Resources/app")
+        try Data("{}".utf8).write(to: contents.appendingPathComponent("Resources/app/package.json"))
+        verify(scanner, .electron)
+        let toolkits: [(AppRuntime, [String])] = [
+            (.flutter, ["Frameworks/FlutterMacOS.framework"]),
+            (.qt, ["Frameworks/QtWidgets.framework"]),
+            (.qt, ["Frameworks/Python.framework", "Frameworks/PyQt6"]),
+            (.java, ["jbr"])
+        ]
+        func checkToolkits(feed: String?) throws {
+            for (runtime, paths) in toolkits {
+                for path in paths { try directory(path) }
+                verify(scanner, runtime, feed: feed)
+                verify(AppScanner(locations: []), runtime, feed: feed)
+                for path in paths { try fm.removeItem(at: contents.appendingPathComponent(path)) }
+            }
+        }
+        try checkToolkits(feed: nil)
+        try fm.removeItem(at: contents.appendingPathComponent("Resources/app/package.json"))
+        let feed = "https://example.invalid/releases"
+        try Data("provider: generic\nurl: \(feed)\n".utf8)
+            .write(to: contents.appendingPathComponent("Resources/app-update.yml"))
+        verify(scanner, .electron, feed: feed)
+        try checkToolkits(feed: feed)
+        print("CASE toolkit-linked-detail")
+        try directory("Frameworks/QtWidgets.framework")
+        try directory("Frameworks/Electron Framework.framework")
+        verify(scanner, .electron, feed: feed)
+        try fm.removeItem(at: contents.appendingPathComponent("Frameworks/Electron Framework.framework"))
+        verify(scanner, .qt, feed: feed)
+        try Data().write(to: contents.appendingPathComponent("Resources/app.asar"))
+        verify(scanner, .electron, feed: feed)
+        verify(AppScanner(locations: []), .electron, feed: feed)
+        print("CASE toolkit-electron-priority")
+    }
+
     static func exercise(home: URL) async throws {
         checkSidebarTools(home: home)
         let fixtures = Bundle.main.resourceURL!.appendingPathComponent("Fixtures")
@@ -467,6 +525,7 @@ enum BloodRuntimeProbe {
         }
         print("CASE nsh-standalone")
         let custom = try sample("custom"), wry = try sample("wry")
+        try checkFrameworkDetails(custom, scanner: scanner)
         precondition(collision.runtime == .native && wry.runtime == .native && custom.runtime == .tauri)
         precondition(rust.runtime == .gpui && pure.runtime == .gpui && painter.runtime == .egui)
         precondition(RuntimeTag.help(.native).contains("AppKit") && RuntimeTag.help(.native).contains("SwiftUI"))

@@ -45,6 +45,11 @@ final class RuntimeImage {
     let identity: Identity
     lazy var commands = MachOImports.loadCommands(from: file)
 
+    func commands(matching cpuType: UInt32) -> MachOImports.LoadCommands? {
+        if commands?.cpuType == cpuType { return commands }
+        return MachOImports.loadCommands(from: file, matching: cpuType)
+    }
+
     init?(_ url: URL) {
         let fd = open(url.path, O_RDONLY | O_CLOEXEC | O_NONBLOCK)
         guard fd >= 0 else { return nil }

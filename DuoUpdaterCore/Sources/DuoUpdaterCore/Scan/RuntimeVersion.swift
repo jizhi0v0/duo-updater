@@ -53,6 +53,7 @@ public enum RuntimeVersion {
         let executable: URL?
         let image: RuntimeImage?
         var ownerImages: AppRuntimeDetector.Images?
+        var engineSlice: MachOImports.FileRange?
         switch runtime {
         case .electron, .chromium:
             // Follow the same engine as the badge, even when the launcher
@@ -62,6 +63,7 @@ public enum RuntimeVersion {
                     .engine(images: images), engine.runtime == runtime else { return nil }
             if let version = engine.electronVersion { return images.isCurrent ? version : nil }
             ownerImages = images
+            engineSlice = engine.slice
             executable = engine.binary
             image = images.image(at: engine.binary)
         case .tauri, .mygo, .nsgo, .fyne, .gio, .wails:
@@ -72,7 +74,8 @@ public enum RuntimeVersion {
             executable = executableURL(bundleAt: bundleURL)
             image = nil
         }
-        let owner = runtime == .electron || runtime == .chromium ? executable?.path : nil
+        // The same engine file may be reached from different launchers.
+        let owner = ownerImages == nil ? nil : executable.map { "\($0.path)|\(engineSlice?.offset ?? 0)" }
         let identity = image?.identity.cacheKey ?? executable.flatMap { executableIdentity(of: $0) }
         let key = identity.map { "\(owner ?? bundleURL.path)|\(runtime.rawValue)|\($0)" }
         if let key, let remembered = cached(key) {
@@ -102,10 +105,16 @@ public enum RuntimeVersion {
             // Re-signed Electron frameworks can report the app's version,
             // and CEF and Chrome forks may report their own. Read the engine
             // token from the selected binary, never from a sibling framework.
-            guard scanningBinaries, let image, (try? image.file.seek(toOffset: 0)) != nil else { return nil }
+            guard scanningBinaries, let image,
+                  (try? image.file.seek(toOffset: engineSlice?.offset ?? 0)) != nil else { return nil }
             let electron = runtime == .electron
-            switch probe(reading: { try image.file.read(upToCount: scanChunkSize) },
-                         for: electron ? "Electron/" : "Chrome/", components: electron ? 3 : 4) {
+            var remaining = engineSlice?.size ?? UInt64(image.identity.length)
+            switch probe(reading: {
+                guard remaining > 0 else { return nil }
+                let bytes = try image.file.read(upToCount: Int(min(remaining, UInt64(scanChunkSize))))
+                remaining -= UInt64(bytes?.count ?? 0)
+                return bytes
+            }, for: electron ? "Electron/" : "Chrome/", components: electron ? 3 : 4) {
             case .found(let found): version = found
             case .absent:           version = nil
             case .unreadable:       return nil

@@ -128,6 +128,9 @@ private func dynamicBundle() throws -> URL {
     try DesktopFixture.write(MachO.image([], exporting: ["_ShowNotes"]), in: app, at: "Frameworks/Other.dylib")
     let strings = ["ElectronMain", framework, other, system]
     for form in [MachO.LookupForm.page, .relative, .intel] {
+        let cpu: UInt32 = form == .intel ? 0x0100_0007 : 0x0100_000c
+        try DesktopFixture.write(MachO.image([], cpuType: cpu, exporting: ["_ElectronMain"]),
+                                 in: app, at: "Frameworks/Editor.framework/Editor")
         func runtime(_ opens: [String], handle: Int = 0, customDlsym: Bool = false) throws -> AppRuntime? {
             let loader = MachO.loader(strings: strings, form: form, opens: opens, handle: handle, customDlsym: customDlsym)
             try DesktopFixture.write(loader, in: app, at: "MacOS/Stub")
@@ -154,6 +157,9 @@ private func dynamicBundle() throws -> URL {
         return AppRuntimeDetector.DesktopBundle.installed(at: app)?.engine()?.runtime
     }
     for form in [MachO.LookupForm.page, .relative, .intel] {
+        let cpu: UInt32 = form == .intel ? 0x0100_0007 : 0x0100_000c
+        try DesktopFixture.write(MachO.image([], cpuType: cpu, exporting: ["_ElectronMain"]),
+                                 in: app, at: "Frameworks/Editor.framework/Editor")
         let padding = (256 << 10) - 8
         let loader = MachO.loader(strings: strings, form: form, padding: padding)
         #expect(try runtime(loader) == .electron)
@@ -162,6 +168,8 @@ private func dynamicBundle() throws -> URL {
         let missing = MachO.loader(strings: strings, form: form, padding: padding, secondStub: .max)
         #expect(try runtime(missing) == nil)
     }
+    try DesktopFixture.write(MachO.image([], exporting: ["_ElectronMain"]),
+                             in: app, at: "Frameworks/Editor.framework/Editor")
     let intel = MachO.loader(strings: strings, lookups: [], form: .intel)
     let arm = MachO.loader(strings: strings, form: .relative)
     #expect(try runtime(MachO.fat([(0x0100_0007, intel), (0x0100_000c, arm)])) == .electron)
@@ -254,4 +262,46 @@ private func dynamicBundle() throws -> URL {
     try fm.moveItem(at: alternate, to: other)
     try fm.createSymbolicLink(at: alternate, withDestinationURL: other)
     #expect(try selected(["../PrivateFrameworks"], noise: "../Frameworks") == nil)
+}
+
+@Test func desktopLookupAndVersionUseTheEntryArchitecture() throws {
+    let app = try dynamicBundle()
+    defer { try? FileManager.default.removeItem(at: app) }
+    try DesktopFixture.electron(in: app, stem: "Editor")
+    try FileManager.default.removeItem(at: app.appendingPathComponent("Contents/Frameworks/Editor.framework/Resources/Info.plist"))
+    let binary = "Frameworks/Editor.framework/Editor"
+    let arm: UInt32 = 0x0100_000c, intel: UInt32 = 0x0100_0007
+    let x86 = MachO.image([], cpuType: intel, exporting: ["_ShowNotes", "_ElectronMain"])
+        + Data("ua Electron/42.10.2\0".utf8)
+    let mac = MachO.image([], cpuType: arm, exporting: ["_ElectronMain"]) + Data("ua Electron/41.4.1\0".utf8)
+    try DesktopFixture.write(MachO.fat([(intel, x86), (arm, mac)]), in: app, at: binary)
+    func version(_ form: MachO.LookupForm, first: String) throws -> String? {
+        let entry = MachO.loader(strings: [first, "ElectronMain", "../" + binary], form: form,
+                                 fallback: (0, false, false))
+        try DesktopFixture.write(entry, in: app, at: "MacOS/Stub")
+        return RuntimeVersion.read(.electron, bundleAt: app, scanningBinaries: true)
+    }
+    // Same path and engine identity throughout. Only the launcher changes.
+    #expect(try version(.intel, first: "ShowNotes") == nil)
+    #expect(try version(.page, first: "ShowNotes") == "41.4.1")
+    #expect(try version(.intel, first: "NoSuchEntry") == "42.10.2")
+    #expect(try version(.page, first: "NoSuchEntry") == "41.4.1")
+    try DesktopFixture.write(mac, in: app, at: binary)
+    #expect(try version(.intel, first: "NoSuchEntry") == nil)
+    #expect(AppRuntimeDetector.DesktopBundle.installed(at: app)?.engine() == nil)
+}
+
+@Test func linkedDesktopEngineCannotBorrowAnotherSliceOrItsVersion() throws {
+    let app = try dynamicBundle()
+    defer { try? FileManager.default.removeItem(at: app) }
+    try DesktopFixture.chromium(in: app, stem: "Browser Framework")
+    let binary = "Frameworks/Browser Framework.framework/Browser Framework"
+    let x86 = MachO.image([], cpuType: 0x0100_0007, exporting: ["_ChromeMain"])
+        + Data("ua Chrome/153.0.8000.10\0".utf8)
+    let mac = MachO.image([], exporting: ["_ChromeMain"])
+    try DesktopFixture.write(x86, in: app, at: binary)
+    #expect(AppRuntimeDetector.DesktopBundle.installed(at: app)?.engine() == nil)
+    try DesktopFixture.write(MachO.fat([(0x0100_000c, mac), (0x0100_0007, x86)]), in: app, at: binary)
+    #expect(AppRuntimeDetector.DesktopBundle.installed(at: app)?.engine()?.runtime == .chromium)
+    #expect(RuntimeVersion.read(.chromium, bundleAt: app, scanningBinaries: true) == nil)
 }

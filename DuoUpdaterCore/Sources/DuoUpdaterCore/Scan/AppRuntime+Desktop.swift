@@ -22,6 +22,7 @@ extension AppRuntimeDetector {
         struct Engine {
             let runtime: AppRuntime
             let binary: URL
+            let slice: MachOImports.FileRange?
 
             var electronVersion: String? {
                 let root = binary.deletingLastPathComponent()
@@ -65,6 +66,7 @@ extension AppRuntimeDetector {
                 }
             }
             let linked = Set(entries.keys)
+            var alternatives: [URL: Set<String>] = [:]
             // A private library may provide same-named compatibility functions.
             let system: Set<String> = ["/usr/lib/libSystem.B.dylib", "/usr/lib/libSystem.dylib", "/usr/lib/system/libdyld.dylib"]
             let loader = stubs.compactMapValues { name in
@@ -77,16 +79,23 @@ extension AppRuntimeDetector {
                 // A literal cannot change an ordinal binding on that image.
                 // A different qualifying image still makes ownership ambiguous.
                 let dynamic = dynamicImages(strings: strings, entry: entry, header: header, loader: loader, images: images)
-                for (target, symbol) in dynamic {
-                    if let binary = ownedImage(target), !linked.contains(binary) {
-                        entries[binary, default: []].insert("_" + symbol)
+                for candidate in dynamic {
+                    guard let binary = ownedImage(candidate.target), !linked.contains(binary) else { continue }
+                    if candidate.isEntry {
+                        entries[binary, default: []].formUnion(candidate.symbols)
+                    } else {
+                        alternatives[binary, default: []].formUnion(candidate.symbols)
                     }
                 }
             }
 
+            // A later open can reveal a second plausible engine, but its
+            // symbols must not add to or replace the primary entry's proof.
+            guard !entries.isEmpty else { return nil }
+            let candidates = entries.merging(alternatives) { primary, _ in primary }
             var selected: Engine?
-            for (binary, symbols) in entries {
-                guard images.image(at: binary)?.commands != nil else { continue }
+            for (binary, symbols) in candidates {
+                guard let image = images.image(at: binary)?.commands(matching: header.cpuType) else { continue }
                 let root = binary.deletingLastPathComponent()
                 let data = root.appendingPathComponent("Resources")
                 // A diagnostic literal can name another runtime alongside
@@ -118,8 +127,8 @@ extension AppRuntimeDetector {
                     }
                 }
                 // Two different qualifying images cannot share one version.
-                guard selected == nil else { return nil }
-                selected = Engine(runtime: runtime, binary: binary)
+                guard entries[binary] != nil, selected == nil else { return nil }
+                selected = Engine(runtime: runtime, binary: binary, slice: image.slice)
             }
             return images.isCurrent ? selected : nil
         }
@@ -162,10 +171,33 @@ extension AppRuntimeDetector {
             return binary
         }
 
+        private struct DynamicImage {
+            let target: URL
+            let symbols: Set<String>
+            let isEntry: Bool
+        }
+
+        /// CefAppProtocol extends Chromium's event handling protocols. These
+        /// are compiled into the application itself, unlike a plugin path or
+        /// a diagnostic in the ordinary string pool.
+        private func usesCEFApplicationProtocol(_ entry: RuntimeImage) -> Bool {
+            func contains(_ names: [String], in section: String) -> Bool {
+                guard let range = entry.commands?.section("__TEXT", section)?.range,
+                      range.offset > 0, range.size <= cstringLimit,
+                      let data = CLIRuntimeDetector.readBytes(from: entry.file, range.offset, Int(range.size))
+                else { return false }
+                return names.allSatisfy { name in
+                    data.starts(with: (name + "\0").utf8) || RuntimeComposition.contains(data, "\0" + name + "\0")
+                }
+            }
+            return contains(["CefAppProtocol", "CrAppControlProtocol", "CrAppProtocol"], in: "__objc_classname")
+                && contains(["isHandlingSendEvent", "setHandlingSendEvent:"], in: "__objc_methname")
+        }
+
         private func dynamicImages(
             strings: Data, entry: RuntimeImage, header: MachOImports.LoadCommands,
             loader: [Int: MachOImports.LoadCommands.LoaderCall], images: Images
-        ) -> [(URL, String)] {
+        ) -> [DynamicImage] {
             let runPaths = header.runPaths
             func references(_ name: String) -> Bool {
                 strings.starts(with: (name + "\0").utf8) || RuntimeComposition.contains(strings, "\0" + name + "\0")
@@ -173,7 +205,8 @@ extension AppRuntimeDetector {
             // These names also occur in diagnostic text. Count only the
             // literal arguments of calls to the imported dlsym function.
             let cefAPI: Set<String> = ["cef_initialize", "cef_execute_process", "cef_shutdown"]
-            let names = cefAPI.union(["ElectronMain", "ChromeMain"]).filter(references)
+            let cefLoop = "cef_run_message_loop"
+            let names = cefAPI.union(["ElectronMain", "ChromeMain", cefLoop]).filter(references)
             guard names.contains("ElectronMain") || names.contains("ChromeMain") || cefAPI.isSubset(of: names)
             else { return [] }
             let constants = header.section("__TEXT", "__const").flatMap { section -> Data? in
@@ -231,9 +264,12 @@ extension AppRuntimeDetector {
                           parts[0] == cef + ".framework", parts[parts.count - 1] == cef,
                           parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }) else { return nil }
                     return contents.appendingPathComponent(root + "/" + image)
-                case .cefTable:
+                case .globalArgument:
                     let component = cef + ".framework/" + cef
-                    guard cefAPI.isSubset(of: binding.names), let root = cefDirectory(), array(component)
+                    // Only a compiled CEF application with its own message
+                    // loop can use the SDK's standard split installation.
+                    guard binding.names.contains(cefLoop), cefAPI.isSubset(of: binding.names),
+                          usesCEFApplicationProtocol(entry), let root = cefDirectory(), array(component)
                     else { return nil }
                     return contents.appendingPathComponent(root + "/" + component)
                 }
@@ -256,8 +292,9 @@ extension AppRuntimeDetector {
             }
             var provided: [URL: Set<String>] = [:]
             for (target, symbols) in requested {
-                guard let image = images.image(at: target), let header = image.commands else { continue }
-                provided[target] = header.definitions(from: image.file, matching: symbols)
+                guard let image = images.image(at: target),
+                      let library = image.commands(matching: header.cpuType) else { continue }
+                provided[target] = library.definitions(from: image.file, matching: symbols)
             }
 
             // The bounded loader walk only follows forward branches. Resolve
@@ -274,17 +311,23 @@ extension AppRuntimeDetector {
                 results[site] = success
                 if success, names.contains(query.name) { active[owner, default: []].insert(query.name) }
             }
-            var candidates: [(URL, String)] = []
-            for (owner, symbols) in active {
-                guard let target = targets[owner] else { continue }
-                if target.lastPathComponent == cef, cefAPI.isSubset(of: symbols) {
-                    for api in cefAPI { candidates.append((target, api)) }
+            return active.compactMap { owner, symbols -> DynamicImage? in
+                guard let target = targets[owner] else { return nil }
+                let binding = bindings[owner]
+                let hasCEF = target.lastPathComponent == cef && cefAPI.isSubset(of: symbols)
+                var entries: Set<String>
+                if case .globalArgument = binding.path {
+                    // Other lookups on a global cannot inherit the SDK's path.
+                    guard hasCEF, symbols.contains(cefLoop) else { return nil }
+                    entries = cefAPI
+                } else {
+                    entries = symbols.intersection(["ChromeMain", "ElectronMain"])
+                    if hasCEF { entries.formUnion(cefAPI) }
                 }
-                for symbol in ["ChromeMain", "ElectronMain"] where symbols.contains(symbol) {
-                    candidates.append((target, symbol))
-                }
+                guard !entries.isEmpty else { return nil }
+                return DynamicImage(target: target, symbols: Set(entries.map { "_" + $0 }),
+                                    isEntry: binding.openedBeforeLookup)
             }
-            return candidates
         }
 
         private var ownsEntry: Bool {

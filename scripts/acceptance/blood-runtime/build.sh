@@ -163,10 +163,21 @@ for prefix in "" Intel; do
     if [[ -z $prefix ]]; then
         branch=("${assembly[@]}")
         library=("${compiler[@]}" "$desktop")
+        compare=-O2
     else
         branch=("${intelAssembly[@]}")
         library=("${intel[@]}")
+        compare=-O0
     fi
+    "${branch[@]}" -DOWNER_PAIR -DOTHER_OWNER -DPLUGIN_FIRST -o "$stage/desktop/${prefix}PluginFirst"
+    "${library[@]}" -dynamiclib -DOTHER_PLUGIN -install_name @rpath/libUnrelated.dylib \
+        -o "$stage/desktop/${prefix}OtherPlugin.dylib"
+    for suffix in "" Bare; do
+        host=("${library[@]}")
+        if [[ -z $suffix ]]; then host+=(-Wl,-needed_framework,AppKit); fi
+        "${host[@]}" -DLAZY_OPEN -o "$stage/desktop/${prefix}LazyOpen$suffix"
+        "${host[@]}" "$compare" -DUNKNOWN_TEST -o "$stage/desktop/${prefix}UnknownTest$suffix"
+    done
     "${branch[@]}" -DOWNER_PAIR -o "$stage/desktop/${prefix}OwnFallback"
     "${branch[@]}" -DOWNER_PAIR -DOTHER_OWNER -o "$stage/desktop/${prefix}OtherFallback"
     "${branch[@]}" -DNOTES_FIRST -o "$stage/desktop/${prefix}NotesFirst"
@@ -176,6 +187,14 @@ for prefix in "" Intel; do
 done
 "${launcher[@]}" -DCefSplit -DCHROME_FALLBACK -o "$stage/desktop/SplitFallback"
 "${launcher[@]}" -DCefSplit -DCHROME_FALLBACK -DPRINTED_CEF -o "$stage/desktop/PrintedOnly"
+
+"${assembly[@]}" -DGLOBAL_CEF -o "$stage/desktop/GlobalCEF"
+"${compiler[@]}" -DGLOBAL_CEF "$testdir/DesktopLoader.S" -o "$stage/desktop/GlobalCEFBare"
+"${assembly[@]}" -DGLOBAL_CEF -DCEF_APPLICATION -x objective-c "$desktop" \
+    -framework AppKit -o "$stage/desktop/GlobalSDK"
+"${intel[@]}" -dynamiclib -DNOTES_PLUGIN -DNOTES_ENTRY '-DVERSION="42.10.2"' \
+    -install_name @rpath/Renamed.framework/Renamed -o "$stage/IntelVersion.dylib"
+lipo -create "$stage/IntelVersion.dylib" "$stage/desktop/WithoutNotes.dylib" -output "$stage/desktop/UniversalNotes.dylib"
 
 # Run the freshly compiled controls before packaging them for read-only scans.
 (
@@ -197,6 +216,7 @@ done
     cp ResolvedOther ResolvedEntry PositionOther PositionEntry StringOther StringLayout ../controls/MacOS/
     cp SpillOverwrite SpillAdjacent SavedLookup ../controls/MacOS/
     cp OwnFallback OtherFallback NotesFirst MissingFirst SplitFallback PrintedOnly ../controls/MacOS/
+    cp PluginFirst LazyOpen LazyOpenBare UnknownTest UnknownTestBare GlobalCEF GlobalCEFBare GlobalSDK ../controls/MacOS/
     cd ../controls/MacOS
     check_entry() {
         local name=$1 expected=$2 status=0
@@ -229,9 +249,21 @@ done
     cp ../../desktop/ChromeOnly.dylib "../Frameworks/$browser.framework/$browser"
     check_entry DualLookup 154
     test "$(./Printable)" = "executed 153"
+    check_entry GlobalSDK 152
+    for weak in LazyOpen UnknownTest GlobalCEF; do
+        check_entry "$weak" 27
+        check_entry "${weak}Bare" 27
+    done
+    check_entry PluginFirst 27
+    cp ../../desktop/OtherPlugin.dylib ../Frameworks/libUnrelated.dylib
+    check_entry PluginFirst 38
+    cp ../../desktop/ShowNotes.dylib ../Frameworks/libUnrelated.dylib
+    check_entry PluginFirst 27
     check_entry NotesFirst 27
     check_entry MissingFirst 38
     cp ../../desktop/WithoutNotes.dylib ../Frameworks/Renamed.framework/Renamed
+    check_entry NotesFirst 38
+    cp ../../desktop/UniversalNotes.dylib ../Frameworks/Renamed.framework/Renamed
     check_entry NotesFirst 38
     check_entry PrintedOnly 27 ../Frameworks/libUnrelated.dylib
     check_entry SplitFallback 152

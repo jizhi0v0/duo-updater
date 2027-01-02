@@ -1,6 +1,88 @@
 // Pin the spill offsets and the saved lookup result across compiler versions.
 .text
 .p2align 2
+#ifdef GLOBAL_CEF
+// The SDK host uses the displayed components. The plugin hosts only
+// print them. All three save the handle and query the same four APIs.
+.globl _main
+_main:
+    stp x29, x30, [sp, #-32]!
+    mov x29, sp
+    stp x19, x20, [sp, #16]
+    adrp x0, Ldirectory@PAGE
+    add x0, x0, Ldirectory@PAGEOFF
+    bl _puts
+    adrp x0, Limage@PAGE
+    add x0, x0, Limage@PAGEOFF
+    bl _puts
+    adrp x20, Lsaved@PAGE
+#ifdef CEF_APPLICATION
+    adrp x0, Ldirectory@PAGE
+    add x0, x0, Ldirectory@PAGEOFF
+    adrp x1, Limage@PAGE
+    add x1, x1, Limage@PAGEOFF
+    bl _frameworkPath
+#else
+    bl LnotesPath
+#endif
+    cbz x0, Lfailed
+    mov x19, x0
+    mov w1, #1
+    bl _dlopen
+    str x0, [x20, Lsaved@PAGEOFF]
+    mov x19, x0
+    adrp x1, Lloop@PAGE
+    add x1, x1, Lloop@PAGEOFF
+    bl _dlsym
+    mov x0, x19
+    adrp x1, Lexecute@PAGE
+    add x1, x1, Lexecute@PAGEOFF
+    bl _dlsym
+    mov x0, x19
+    adrp x1, Lshutdown@PAGE
+    add x1, x1, Lshutdown@PAGEOFF
+    bl _dlsym
+    mov x0, x19
+    adrp x1, Linit@PAGE
+    add x1, x1, Linit@PAGEOFF
+    bl _dlsym
+#ifndef CEF_APPLICATION
+    mov x0, x19
+    adrp x1, Lnotes@PAGE
+    add x1, x1, Lnotes@PAGEOFF
+    bl _dlsym
+#endif
+    cbz x0, Lfailed
+    blr x0
+    b Ldone
+Lfailed:
+    mov w0, #6
+Ldone:
+    ldp x19, x20, [sp, #16]
+    ldp x29, x30, [sp], #32
+    ret
+#ifndef CEF_APPLICATION
+LnotesPath:
+    adrp x0, Lplugin@PAGE
+    add x0, x0, Lplugin@PAGEOFF
+    ret
+#endif
+.data
+.p2align 3
+Lsaved: .quad 0
+.section __TEXT,__const
+Ldirectory: .asciz "../Frameworks"
+Limage: .asciz "Chromium Embedded Framework.framework/Chromium Embedded Framework"
+.section __TEXT,__cstring,cstring_literals
+#ifndef CEF_APPLICATION
+Lplugin: .asciz "../Frameworks/libUnrelated.dylib"
+Lnotes: .asciz "ShowNotes"
+#endif
+Lloop: .asciz "cef_run_message_loop"
+Linit: .asciz "cef_initialize"
+Lexecute: .asciz "cef_execute_process"
+Lshutdown: .asciz "cef_shutdown"
+#else
 #ifdef __x86_64__
 .globl _main
 _main:
@@ -163,7 +245,12 @@ Ldone:
 #endif
 
 .section __TEXT,__cstring,cstring_literals
-#ifdef NOTES_FIRST
+#ifdef PLUGIN_FIRST
+Ltarget: .asciz "../Frameworks/libUnrelated.dylib"
+Lother: .asciz "../Frameworks/Renamed.framework/Renamed"
+Lentry: .asciz "ShowNotes"
+Lsecond: .asciz "ElectronMain"
+#elif defined(NOTES_FIRST)
 Ltarget: .asciz "../Frameworks/Renamed.framework/Renamed"
 #ifdef MISSING_FIRST
 Lentry: .asciz "NoSuchEntry"
@@ -185,5 +272,6 @@ Lsecond: .asciz "ChromeMain"
 #endif
 #ifdef OWNER_PAIR
 Lother: .asciz "../Frameworks/libUnrelated.dylib"
+#endif
 #endif
 #endif

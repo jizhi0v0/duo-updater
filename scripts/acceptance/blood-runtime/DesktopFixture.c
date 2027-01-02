@@ -2,7 +2,28 @@
 #include <dlfcn.h>
 #include <stdio.h>
 
-#if defined(ENGINE)
+#if defined(CEF_APPLICATION)
+#import <AppKit/AppKit.h>
+@protocol CrAppProtocol <NSObject>
+- (BOOL)isHandlingSendEvent;
+@end
+@protocol CrAppControlProtocol <CrAppProtocol>
+- (void)setHandlingSendEvent:(BOOL)handling;
+@end
+@protocol CefAppProtocol <CrAppControlProtocol>
+@end
+@interface ProbeApplication : NSApplication <CefAppProtocol>
+@property (getter=isHandlingSendEvent) BOOL handlingSendEvent;
+@end
+@implementation ProbeApplication
+@end
+
+const char *frameworkPath(const char *directory, const char *image) {
+    static char path[256];
+    snprintf(path, sizeof(path), "%s/%s", directory, image);
+    return path;
+}
+#elif defined(ENGINE)
 #ifndef CHROME_VERSION
 #define CHROME_VERSION "152.0.7977.65"
 #endif
@@ -16,9 +37,13 @@ int Other(void) { return 3; }
 int cef_initialize(void) { return CEF_RESULT; }
 int cef_execute_process(void) { return 2; }
 void cef_shutdown(void) {}
+void cef_run_message_loop(void) {}
 #elif defined(NOTES_PLUGIN)
 #if defined(NOTES_ENTRY) || defined(NOTES_IMPORT)
-__attribute__((used)) static const char ua[] = "ua Electron/41.4.1";
+#ifndef VERSION
+#define VERSION "41.4.1"
+#endif
+__attribute__((used)) static const char ua[] = "ua Electron/" VERSION;
 #ifdef NOTES_IMPORT
 extern int ElectronMain(void);
 int Forward(void) { return ElectronMain(); }
@@ -29,6 +54,35 @@ int ElectronMain(void) { return 38; }
 #ifndef OMIT_NOTES
 int ShowNotes(void) { return 27; }
 #endif
+#elif defined(OTHER_PLUGIN)
+int Other(void) { return 27; }
+#elif defined(LAZY_OPEN) || defined(UNKNOWN_TEST)
+#define ENGINE_PATH "../Frameworks/Renamed.framework/Renamed"
+#define NOTES_PATH "../Frameworks/libUnrelated.dylib"
+int main(void) {
+#ifdef LAZY_OPEN
+    void *plugin = dlopen(NOTES_PATH, RTLD_LAZY);
+    if (!plugin) return 4;
+    int (*notes)(void) = dlsym(plugin, "ShowNotes");
+    if (notes) return notes();
+    void *engine = dlopen(ENGINE_PATH, RTLD_LAZY);
+    if (!engine) return 4;
+    int (*entry)(void) = dlsym(engine, "ElectronMain");
+#elif defined(__x86_64__)
+    void *engine = dlopen(ENGINE_PATH, RTLD_LAZY);
+    int (*entry)(void) = dlsym(engine, "ShowNotes");
+    if (!entry) entry = dlsym(engine, "ElectronMain");
+#else
+    void *engine = dlopen(ENGINE_PATH, RTLD_LAZY);
+    void *plugin = dlopen(NOTES_PATH, RTLD_LAZY);
+    int (*notes)(void) = dlsym(plugin, "ShowNotes");
+    int (*entry)(void) = NULL;
+    if (!notes && engine) entry = dlsym(engine, "ElectronMain");
+    puts("done");
+    if (notes) return notes();
+#endif
+    return entry ? entry() : 6;
+}
 #elif defined(ELECTRON_ONLY)
 __attribute__((used)) static const char ua[] = "ua Electron/41.4.1";
 int ElectronMain(void) { return 38; }

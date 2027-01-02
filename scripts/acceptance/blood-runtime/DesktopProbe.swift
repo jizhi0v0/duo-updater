@@ -162,20 +162,29 @@ enum DesktopProbe {
         defaults.register(defaults: [UpdateSettings.testFlightDetectionKey: "off"])
         let model = AppListModel(prefs: Preferences(defaults: defaults))
         let feed = Data(("provider: generic\nurl: " + outerFeed).utf8)
-        func checkLoader(_ app: URL, _ launcher: String, expected: AppRuntime = .native,
-                         chromiumVersion: String = "154.0.8500.21") throws {
+        func checkLoader(_ app: URL, _ launcher: String, expected: AppRuntime? = .native,
+                         chromiumVersion: String = "154.0.8500.21", electronVersion: String = "41.4.1") throws {
             try entry(app, launcher)
+            checkInstalledLoader(app, launcher, expected, chromiumVersion, electronVersion)
+        }
+        func checkInstalledLoader(_ app: URL, _ launcher: String, _ expected: AppRuntime?,
+                                  _ chromiumVersion: String = "154.0.8500.21", _ electronVersion: String = "41.4.1") {
             let installed = scan(app)
-            precondition(installed.runtime == expected && installed.linkedFrameworks.contains(.appKit), launcher)
+            precondition(installed.runtime == expected && installed.linkedFrameworks.contains(.appKit) == (expected != nil), launcher)
             precondition(installed.electronUpdate?.url == outerFeed && installed.myGoUpdate == nil, launcher)
-            let title = expected == .electron ? "Electron" : expected == .chromium ? "Chromium" : String(localized: "Native")
+            let title = switch expected {
+            case .electron: "Electron"
+            case .chromium: "Chromium"
+            case nil: String(localized: "Unknown")
+            default: String(localized: "Native")
+            }
             precondition(AppFacet.runtime(installed.runtime).title == title, launcher)
             let row = UpdateResult(app: installed, remote: nil, status: .upToDate)
-            for runtime in [AppRuntime.native, .electron, .chromium] {
+            for runtime: AppRuntime? in [.native, .electron, .chromium, nil] {
                 let ids = model.matchingApps([row], using: [.runtime(runtime)]).map(\.id)
                 precondition(ids == (runtime == expected ? [app.path] : []), launcher)
             }
-            precondition(version(.electron, app) == (expected == .electron ? "41.4.1" : nil), launcher)
+            precondition(version(.electron, app) == (expected == .electron ? electronVersion : nil), launcher)
             precondition(version(.chromium, app) == (expected == .chromium ? chromiumVersion : nil), launcher)
         }
 
@@ -333,6 +342,36 @@ enum DesktopProbe {
         }
         print("CASE desktop-fallback-reachable")
 
+        // Keep the launcher and the engine (including ShowNotes) fixed.
+        // Only the export on the separately queried plugin changes.
+        let unrelated = "Frameworks/libUnrelated.dylib"
+        for (prefix, both) in [("", "NotesEntry.dylib"), ("Intel", "IntelNotes.dylib")] {
+            try put(notes, plugin, Data(contentsOf: images.appendingPathComponent(both)))
+            let launcher = prefix + "PluginFirst"
+            try entry(notes, launcher)
+            for name in ["ShowNotes", "OtherPlugin", "ShowNotes"] {
+                try put(notes, unrelated, Data(contentsOf: images.appendingPathComponent(prefix + name + ".dylib")))
+                checkInstalledLoader(notes, launcher, name == "ShowNotes" ? .native : .electron)
+            }
+            for weak in ["LazyOpen", "UnknownTest"] {
+                try checkLoader(notes, prefix + weak)
+                try checkLoader(notes, prefix + weak + "Bare", expected: nil)
+            }
+        }
+        print("CASE desktop-plugin-predicate")
+
+        // Intel exports both names. ARM only exports ElectronMain. Switch
+        // launchers without touching the universal framework or its cache key.
+        try put(notes, plugin, Data(contentsOf: images.appendingPathComponent("UniversalNotes.dylib")))
+        try checkLoader(notes, "IntelNotesFirst")
+        try checkLoader(notes, "NotesFirst", expected: .electron)
+        try checkLoader(notes, "IntelMissingFirst", expected: .electron, electronVersion: "42.10.2")
+        try checkLoader(notes, "MissingFirst", expected: .electron)
+        try checkLoader(notes, "IntelNotesFirst")
+        try put(notes, plugin, Data(contentsOf: images.appendingPathComponent("WithoutNotes.dylib")))
+        try checkLoader(notes, "IntelMissingFirst")
+        print("CASE desktop-engine-slice")
+
         let split = home.appendingPathComponent("Split.app")
         let cef = "Chromium Embedded Framework"
         try install(split, "ChromeMain", engine: cef)
@@ -405,6 +444,13 @@ enum DesktopProbe {
         try checkLoader(split, "PrintedOnly")
         try checkLoader(split, "SplitFallback", expected: .chromium, chromiumVersion: "152.0.7977.65")
         print("CASE desktop-split-fallback")
+
+        // CEF arrays, API names and a global handle cannot bind the
+        // argument of dlopen to the displayed framework.
+        try checkLoader(split, "GlobalCEF")
+        try checkLoader(split, "GlobalCEFBare", expected: nil)
+        try checkLoader(split, "GlobalSDK", expected: .chromium, chromiumVersion: "152.0.7977.65")
+        print("CASE desktop-global-handle")
 
         let browser = home.appendingPathComponent("Browser.app")
         try install(browser, "ChromeMain", engine: "Browser Framework")

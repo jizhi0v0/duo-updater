@@ -62,11 +62,8 @@ public enum MachOImports {
         static let chainedFixups: UInt32 = 0x8000_0034
     }
 
-    /// `CPU_TYPE_ARM64` — the slice we prefer inside a universal binary. DuoUpdater
-    /// is arm64-only (see `App/project.yml`), so this is also the slice that would
-    /// actually run here; the linked-library list is the same in every slice of a
-    /// normally-built universal binary, so the preference only decides which one we
-    /// pay to parse.
+    /// The main executable prefers ARM64. A library is selected for
+    /// the process loading it, including an Intel-only launcher.
     private static let cpuTypeARM64: UInt32 = 0x0100_000c
 
     /// Refuse to read a load-command region larger than this. Real ones are a few
@@ -103,6 +100,9 @@ public enum MachOImports {
     /// pass over them. The scan asks for both halves of every app, and the two
     /// accessors above each pay for the open and the two bounded reads.
     public struct LoadCommands: Sendable, Equatable {
+        let cpuType: UInt32
+        /// File bounds of the selected universal slice. Nil for thin images.
+        let slice: FileRange?
         /// Install name → packed `current_version`, as `loadedDylibs(at:)`.
         public let dylibs: [String: String]
         public let buildSDK: BuildSDK?
@@ -246,22 +246,19 @@ public enum MachOImports {
         return [Magic.macho64, Magic.macho32, Magic.fat, Magic.fat64].contains(magic)
     }
 
-    static func loadCommands(from handle: FileHandle) -> LoadCommands? {
-        guard let magic = read32(handle, at: 0, bigEndian: false) else { return nil }
-
-        switch magic {
-        case Magic.macho64, Magic.macho32:
-            return commands(handle, sliceOffset: 0, is64Bit: magic == Magic.macho64)
-        case Magic.fat, Magic.fat64:
-            guard let offset = preferredSliceOffset(handle, is64BitTable: magic == Magic.fat64),
-                  let sliceMagic = read32(handle, at: offset, bigEndian: false),
-                  sliceMagic == Magic.macho64 || sliceMagic == Magic.macho32
-            else { return nil }
-            return commands(handle, sliceOffset: offset, is64Bit: sliceMagic == Magic.macho64)
-        default:
-            // Big-endian images (PowerPC-era) and anything that is not a Mach-O.
-            return nil
+    static func loadCommands(from handle: FileHandle, matching cpu: UInt32? = nil) -> LoadCommands? {
+        guard var magic = read32(handle, at: 0, bigEndian: false) else { return nil }
+        var slice: FileRange?
+        if magic == Magic.fat || magic == Magic.fat64 {
+            guard let selected = selectSlice(handle, is64BitTable: magic == Magic.fat64, matching: cpu),
+                  let word = read32(handle, at: selected.offset, bigEndian: false) else { return nil }
+            slice = selected
+            magic = word
         }
+        guard magic == Magic.macho64 || magic == Magic.macho32,
+              let type = read32(handle, at: (slice?.offset ?? 0) + 4, bigEndian: false),
+              cpu == nil || cpu == type else { return nil }
+        return commands(handle, slice: slice, cpuType: type, is64Bit: magic == Magic.macho64)
     }
 
     /// Every slice's architecture, in the order the image stores them — e.g.
@@ -333,37 +330,50 @@ public enum MachOImports {
 
     // MARK: - Fat header
 
-    /// Byte offset of the slice to parse: arm64 when present, otherwise the first.
-    private static func preferredSliceOffset(_ handle: FileHandle, is64BitTable: Bool) -> UInt64? {
-        guard let count = read32(handle, at: 4, bigEndian: true), count > 0, count < 64 else { return nil }
+    /// A requested CPU is mandatory. Only an unspecialized reader may
+    /// fall back to the first architecture when ARM64 is unavailable.
+    private static func selectSlice(
+        _ handle: FileHandle, is64BitTable: Bool, matching cpu: UInt32?
+    ) -> FileRange? {
+        guard let count = read32(handle, at: 4, bigEndian: true), count > 0, count < 64,
+              let length = try? handle.seekToEnd() else { return nil }
         let entrySize: UInt64 = is64BitTable ? 32 : 20
-        var first: UInt64?
+        var choice: (base: UInt64, type: UInt32)?
         for index in 0..<UInt64(count) {
             let base = 8 + index * entrySize
-            guard let cpuType = read32(handle, at: base, bigEndian: true) else { return nil }
-            let offset: UInt64?
-            if is64BitTable {
-                offset = read64(handle, at: base + 8, bigEndian: true)
-            } else {
-                offset = read32(handle, at: base + 8, bigEndian: true).map(UInt64.init)
+            guard let type = read32(handle, at: base, bigEndian: true) else { return nil }
+            if type == (cpu ?? cpuTypeARM64) {
+                choice = (base, type)
+                break
             }
-            guard let offset else { return nil }
-            if first == nil { first = offset }
-            if cpuType == cpuTypeARM64 { return offset }
+            if cpu == nil && index == 0 { choice = (base, type) }
         }
-        return first
+        // Validate only the selected row and its corresponding Mach header.
+        guard let choice else { return nil }
+        func field(_ at: UInt64) -> UInt64? {
+            is64BitTable ? read64(handle, at: choice.base + at, bigEndian: true)
+                : read32(handle, at: choice.base + at, bigEndian: true).map(UInt64.init)
+        }
+        guard let offset = field(8), let size = field(is64BitTable ? 16 : 12),
+              offset >= 8 + entrySize * UInt64(count), offset <= length, size >= 28, size <= length - offset,
+              read32(handle, at: offset + 4, bigEndian: false) == choice.type else { return nil }
+        return FileRange(offset: offset, size: size)
     }
 
     // MARK: - Load commands
 
-    private static func commands(_ handle: FileHandle, sliceOffset: UInt64, is64Bit: Bool) -> LoadCommands? {
+    private static func commands(
+        _ handle: FileHandle, slice: FileRange?, cpuType: UInt32, is64Bit: Bool
+    ) -> LoadCommands? {
+        let sliceOffset = slice?.offset ?? 0
         // mach_header: magic, cputype, cpusubtype, filetype, ncmds, sizeofcmds,
         // flags — plus a `reserved` word in the 64-bit variant, which is why the
         // commands start 4 bytes later there.
         let headerSize: UInt64 = is64Bit ? 32 : 28
         guard let commandCount = read32(handle, at: sliceOffset + 16, bigEndian: false),
               let commandBytes = read32(handle, at: sliceOffset + 20, bigEndian: false),
-              commandBytes > 0, commandBytes <= maxLoadCommandBytes
+              commandBytes > 0, commandBytes <= maxLoadCommandBytes,
+              headerSize + UInt64(commandBytes) <= (slice?.size ?? UInt64.max)
         else { return nil }
 
         guard let region = read(handle, at: sliceOffset + headerSize, count: Int(commandBytes)),
@@ -458,7 +468,19 @@ public enum MachOImports {
             if cmd == LoadCommand.segment64 { segmentIndex += 1 }
             cursor += Int(size)
         }
-        return LoadCommands(dylibs: names, buildSDK: BuildSDK.preferred(among: sdks),
+        if let slice {
+            // Every offset supplied by a load command is relative to this slice.
+            // A table or a file-backed section cannot extend into another CPU.
+            func fits(_ range: FileRange) -> Bool {
+                let offset = range.offset - slice.offset
+                return offset <= slice.size && range.size <= slice.size - offset
+            }
+            if let (entries, strings) = symbolRanges, !fits(entries) || !fits(strings) { return nil }
+            if let indirect, !fits(indirect) { return nil }
+            if sections.contains(where: { $0.range.offset != 0 && !fits($0.range) }) { return nil }
+        }
+        return LoadCommands(cpuType: cpuType, slice: slice,
+                            dylibs: names, buildSDK: BuildSDK.preferred(among: sdks),
                             goBuildInfo: goBuildInfo, sections: sections, runPaths: runPaths,
                             symbols: symbolRanges.map {
                                 SymbolTable(entries: $0.0, strings: $0.1, libraries: libraries,
@@ -558,7 +580,7 @@ extension MachOImports.LoadCommands {
     enum LoaderPath {
         case literal(String)
         case split(directory: String, image: String)
-        case cefTable
+        case globalArgument
     }
 
     // Use addresses in the image, not offsets in a read window. The call
@@ -572,6 +594,7 @@ extension MachOImports.LoadCommands {
     struct LoaderBinding {
         let path: LoaderPath
         let lookups: [LoaderLookup]
+        var openedBeforeLookup = true
         var names: Set<String> { Set(lookups.map(\.name)) }
     }
 
@@ -584,8 +607,7 @@ extension MachOImports.LoadCommands {
         guard let symbols, let indirect = symbols.indirect,
               let stubs = section("__TEXT", "__stubs"), let text = section("__TEXT", "__text"),
               let pool = section("__TEXT", "__cstring"), pool.range.size == strings.count,
-              let cpu = MachOImports.read32(file, at: symbols.slice + 4, bigEndian: false),
-              cpu == 0x0100_000c || cpu == 0x0100_0007,
+              cpuType == 0x0100_000c || cpuType == 0x0100_0007,
               symbols.stubSize > 0, stubs.range.size <= 1 << 20,
               stubs.range.size % UInt64(symbols.stubSize) == 0,
               text.range.size > 0, text.range.size <= 64 << 20,
@@ -630,6 +652,15 @@ extension MachOImports.LoadCommands {
         // follow its arguments and the resulting handle across chunk seams.
         let count = Int(text.range.size), step = 256 << 10
         var result: [LoaderBinding] = []
+        // Start with one group of opened libraries. An image opened
+        // after a lookup may be confined to its failure path. Keep such
+        // an image for ambiguity checks, never as proof of an entry.
+        var sawLookup = false
+        func record(_ binding: LoaderBinding?) {
+            guard var binding else { return }
+            binding.openedBeforeLookup = !sawLookup
+            result.append(binding)
+        }
         for start in stride(from: 0, to: count, by: step) {
             let upper = min(count, start + step)
             let lower = max(0, start - 256)
@@ -638,18 +669,25 @@ extension MachOImports.LoadCommands {
                   code.count == size else { return nil }
             let window = LoaderWindow(code: code, base: Int(text.address) + lower, calls: calls)
             let range = (start - lower)..<(upper - lower)
-            if cpu == 0x0100_000c {
+            if cpuType == 0x0100_000c {
                 code.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
                     for i in stride(from: range.lowerBound, to: range.upperBound - 3, by: 4) {
                         let word = raw.loadUnaligned(fromByteOffset: i, as: UInt32.self).littleEndian
-                        guard word >> 26 == 0x25, window.armCall(word, at: i) == .open,
-                              let binding = window.armBinding(at: i, path: path, name: name) else { continue }
-                        result.append(binding)
+                        guard word >> 26 == 0x25 else { continue }
+                        switch window.armCall(word, at: i) {
+                        case .symbol: sawLookup = true
+                        case .open: record(window.armBinding(at: i, path: path, name: name))
+                        default: break
+                        }
                     }
                 }
             } else {
-                for i in range where code[i] == 0xe8 && window.intelCall(at: i) == .open {
-                    if let binding = window.intelBinding(at: i, path: path, name: name) { result.append(binding) }
+                for i in range where code[i] == 0xe8 {
+                    switch window.intelCall(at: i) {
+                    case .symbol: sawLookup = true
+                    case .open: record(window.intelBinding(at: i, path: path, name: name))
+                    default: break
+                    }
                 }
             }
         }
@@ -878,11 +916,11 @@ extension MachOImports.LoadCommands {
                 if let call = returning(.realpath, before: i) {
                     return resolvedPath(at: call, path: path).map(LoaderPath.literal)
                 }
-                // The external CEF loader receives a path and initializes a
-                // global API table. An arbitrary stack buffer is never this case.
+                // A guarded argument and global handle do not identify a
+                // library. The caller needs separate application evidence.
                 if previous & 0xff00_001f == 0xb400_0000,
                    let store = code.u32(at: pc + 4), store & 0xffc0_001f == 0xf900_0000,
-                   case .global = slot(for: store, at: pc + 4, frame: nil) { return .cefTable }
+                   case .global = slot(for: store, at: pc + 4, frame: nil) { return .globalArgument }
             }
             return nil
         }
@@ -973,6 +1011,7 @@ extension MachOImports.LoadCommands {
             // The same destination can be reached by several failed
             // lookups. Keep their conditions separate and cap the total work.
             var found: [LoaderLookup] = [], budget = Self.limit * 2
+            var firstQuery = Int.max
             var pending = [(pc + 4, [UInt32(0): Value.handle], [Slot: Value](), [Int: Bool]())]
             while var (i, registers, slots, requirements) = pending.popLast() {
                 while i < pc + Self.limit, registers.values.contains(.handle) || slots.values.contains(.handle), let op = code.u32(at: i) {
@@ -989,7 +1028,10 @@ extension MachOImports.LoadCommands {
                             found.append(LoaderLookup(site: base + i, name: api, requirements: requirements))
                         }
                         registers = registers.filter { (19...28).contains($0.key) }
-                        if lookup { registers[0] = .lookup(base + i) }
+                        if lookup {
+                            firstQuery = min(firstQuery, i)
+                            registers[0] = .lookup(base + i)
+                        }
                     } else if op & 0xffc0_03ff == 0xb940_03e1 { // LDR w1, [sp, #offset]
                         registers[1] = nil
                     } else if op & 0xffe0_ffe0 == 0xaa00_03e0 { // MOV
@@ -1020,6 +1062,10 @@ extension MachOImports.LoadCommands {
                             }
                             requirements[test.site] = !test.success
                         } else {
+                            // The early-return shortcut applies only to opening
+                            // handles. An unrecognized test after any dlsym,
+                            // even on another handle, makes fallthrough unknown.
+                            guard i < firstQuery else { break }
                             guard jump > 4 && i + jump < pc + Self.limit else { continue }
                             // CBNZ/B.NE over an early error return. The test
                             // may be for the second of two required handles.
@@ -1070,6 +1116,7 @@ extension MachOImports.LoadCommands {
             let lea = pc >= 5 && code[pc-5] == 0xbe ? pc - 12 : pc - 7
             guard let address = literal(at: lea, register: 0x3d), let library = path(address) else { return nil }
             var found: [LoaderLookup] = [], budget = Self.limit * 2
+            var firstQuery = Int.max
             var pending = [(pc + 5, [0: Value.handle], [UInt8: Value](), [Int: Bool]())]
             while var (i, registers, slots, requirements) = pending.popLast() {
                 var api: String?
@@ -1090,7 +1137,10 @@ extension MachOImports.LoadCommands {
                             found.append(LoaderLookup(site: base + i, name: api, requirements: requirements))
                         }
                         registers = registers.filter { [3, 12, 13, 14, 15].contains($0.key) }
-                        if lookup { registers[0] = .lookup(base + i) }
+                        if lookup {
+                            firstQuery = min(firstQuery, i)
+                            registers[0] = .lookup(base + i)
+                        }
                         api = nil
                         i += 5
                     } else if (0x48...0x4f).contains(rex), op == 0x85, modRM >= 0xc0 {
@@ -1149,13 +1199,16 @@ extension MachOImports.LoadCommands {
                     } else if rex == 0x80, op >= 0xf8 { i += 3 } // CMP imm8, r8
                     else if rex == 0x48, op == 0x83, modRM == 0x7d { i += 5 }
                     else if rex == 0x74 || rex == 0x75 {
+                        // Only the recognized TEST/branch pair above can
+                        // establish a fallback after a lookup.
+                        guard i < firstQuery else { break }
                         // A short JNE over a return block ending in JMP.
                         let target = i + 2 + Int(Int8(bitPattern: op))
                         if rex == 0x75, target > i + 3, target < code.count, code[target - 2] == 0xeb {
                             i = target
                         } else { i += 2 }
                     }
-                    else if rex == 0x0f, op == 0x84 || op == 0x85 { i += 6 }
+                    else if rex == 0x0f, op == 0x84 || op == 0x85, i < firstQuery { i += 6 }
                     else if rex == 0x90 { i += 1 }
                     else { break }
                 }

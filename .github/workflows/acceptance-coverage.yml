@@ -30,6 +30,8 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             scripts/self_changelog.py
+            App/Resources/*.xcstrings
+            !App/Resources/Localizable.xcstrings
             scripts/check_acceptance_coverage.py
             scripts/check_real_machine_record.py
             scripts/acceptance/
@@ -42,6 +44,8 @@ jobs:
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
+            App/Resources/*.xcstrings
+            !App/Resources/Localizable.xcstrings
             scripts/check_acceptance_coverage.py
             scripts/check_real_machine_record.py
             scripts/acceptance/

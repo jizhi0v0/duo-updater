@@ -236,6 +236,12 @@ class Commands(unittest.TestCase):
 
         tree = getattr(self, "tree", Mock(sha=self.head, raw=Mock(side_effect=lambda *a: str(a).encode()),
                                          git=Mock(return_value="")))
+
+        def output(*command, **kwargs):
+            if command == (local.VMPAL, "--cli", "list", "--json"):
+                return json.dumps({"vms": self.guests})
+            return self.dirty
+
         with patch("sys.argv", ["acceptance", *args, "--pr", str(self.pr)]), \
                 patch("builtins.print", side_effect=on_print), \
                 patch.object(gate, "Tree", return_value=tree), \
@@ -243,7 +249,7 @@ class Commands(unittest.TestCase):
                 patch.object(local, "require_protocol"), \
                 patch.object(gate, "plan", return_value=dict(self.scope)), \
                 patch.object(gate, "statuses", side_effect=history), patch.object(gate, "gh", side_effect=api), \
-                patch.object(local, "output", return_value=self.dirty), patch.object(local, "publish", side_effect=self.post), \
+                patch.object(local, "output", side_effect=output), patch.object(local, "publish", side_effect=self.post), \
                 patch.object(local, "packet", side_effect=self.render):
             local.main()
 
@@ -2494,6 +2500,92 @@ class Commands(unittest.TestCase):
             self.command("run", "--vm", "guest", "--record", str(record), "--staged", str(journal))
         self.assertEqual(json.loads(journal.read_text().splitlines()[-1])["phase"], "published")
         self.assertIn("verified", gate.verify(self.scope, local.REPO, self.pr, 1, self.status, DATED + record.read_text()))
+
+    def staged_guests(self, replies, leases, readiness, probes, *, pinned=None):
+        self.guests = [dict(guest="macOS", state="running", id=pinned or "11111111-1111-4111-8111-cccccccccccc")]
+        self.scope["suites"]["other"] = ["add"]
+        self.status.clear()
+        self.post(self.pr, self.head, "review", "success", gate.review_stamp(local.REPO, self.pr, self.scope))
+        directory = Path(tempfile.mkdtemp(dir=self.work))
+        self.journal, self.receipt = directory / "journal", directory / "record"
+
+        def package(products, work):
+            archive = work / "probe.zip"
+            with zipfile.ZipFile(archive, "w") as output:
+                output.writestr("Acceptance", work.name)
+            return archive, local.archive_digest(archive), "Acceptance", "Acceptance"
+
+        with patch.object(local, "check_host"), patch.object(local, "build_suite") as self.build, \
+                patch.object(local, "package", side_effect=package), patch("sys.stdin", io.StringIO(replies)), \
+                patch.object(local, "lease_ready", side_effect=leases) as self.leases, \
+                patch.object(local, "preflight", side_effect=readiness) as self.ready, \
+                patch.object(local, "host_probe", return_value="CASE add\n") as self.mac, \
+                patch.object(local, "guest_probe", side_effect=probes) as self.vm:
+            self.command("run", "--record", str(self.receipt), "--staged", str(self.journal),
+                         "--leases", *(["--vm", pinned] if pinned else []))
+
+    def test_deferred_guest_rechecks_lease_and_environment_without_repeating_mac(self):
+        first, second, live = ("11111111-1111-4111-8111-" + c * 12 for c in "abc")
+        self.staged_guests(f"mac\nvm {first}\nvm {second}\nvm {live.upper()}\n",
+                           [True, True, False, True, True, True],
+                           [True, True, subprocess.CalledProcessError(1, "offline"), True, True],
+                           ["CASE add\n", "CASE add\n"])
+        self.assertEqual((self.build.call_count, self.mac.call_count), (2, 2))
+        self.assertEqual([c.args[0] for c in self.leases.call_args_list],
+                         ["screen", "screen", "vm:" + first, "vm:" + second, "vm:" + live, "vm:" + live])
+        self.assertEqual([c.args[0] for c in self.ready.call_args_list], [None, None, second, live, live])
+        self.assertEqual([c.args[1] for c in self.vm.call_args_list], [live, live])
+        for mac, vm in zip(self.mac.call_args_list, self.vm.call_args_list):
+            self.assertEqual(mac.args[0], vm.args[0])
+        journal, receipt = self.journal.read_text(), self.receipt.read_text()
+        self.assertFalse(any(guest in (journal + receipt).lower() for guest in (first, second, live)))
+        waits = [e for e in map(json.loads, journal.splitlines()) if e["phase"] == "waiting"]
+        self.assertEqual([e["select_vm"] for e in waits], [False, True, True, True])
+        self.assertEqual([e["state"] for e in self.status], ["success", "pending", "success"])
+        self.assertIn("verified", gate.verify(self.scope, local.REPO, self.pr, 1, self.status, DATED + receipt))
+
+    def test_pinned_guest_still_accepts_the_original_handoff(self):
+        guest = "11111111-1111-4111-8111-AAAAAAAAAAAA"
+        self.staged_guests("mac\nvm\n", [True] * 4, [True] * 4, ["CASE add\n"] * 2, pinned=guest)
+        self.assertEqual([c.args[1] for c in self.vm.call_args_list], [guest.lower()] * 2)
+        self.assertTrue(self.receipt.is_file())
+
+    def test_guest_selection_cannot_change_a_pinned_target_or_mix_vm_observations(self):
+        one, two = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
+        for pinned, messages, readiness, probes in [
+                (None, "", [], []), (None, "vm\n", [], []), (None, "vm bad\n", [], []),
+                (one, f"vm {two}\n", [], []),
+                (None, f"vm {one}\nvm {two}\n", [True], [local.TransferInterrupted()]),
+                (None, f"vm {one}\nvm {two}\n", [True, False], ["CASE add\n"])]:
+            with self.subTest(messages=messages, readiness=readiness):
+                with self.assertRaisesRegex(ValueError, "handoff cancelled"):
+                    self.staged_guests("mac\n" + messages, [True] * 5, [True, True, *readiness], probes,
+                                       pinned=pinned)
+                self.assertEqual([c.args[1] for c in self.vm.call_args_list], [one] * len(probes))
+                self.assertEqual(self.status[0]["state"], "failure")
+                self.assertFalse(self.receipt.exists())
+
+    def test_deferred_guest_requires_staging_and_lease_checks(self):
+        self.post(self.pr, self.head, "review", "success", gate.review_stamp(local.REPO, self.pr, self.scope))
+        for options in [("--staged", str(self.work / "journal")), ("--leases",)]:
+            with self.subTest(options=options), patch("sys.stderr"), self.assertRaises(SystemExit):
+                self.command("run", "--record", str(self.work / "record"), *options)
+        self.assertEqual(len(self.status), 1)
+
+    def test_deleted_or_unavailable_guest_fails_before_pending_and_build(self):
+        self.post(self.pr, self.head, "review", "success", gate.review_stamp(local.REPO, self.pr, self.scope))
+        record, journal = self.work / "record", self.work / "journal"
+        guest = dict(guest="macOS", state="running", id="11111111-1111-4111-8111-aaaaaaaaaaaa")
+        for guests, options in [
+                ([], []), ([dict(guest, state="stopped"), dict(guest, guest="Linux")], []),
+                ([guest], ["--vm", "22222222-2222-4222-8222-222222222222"])]:
+            self.guests = guests
+            with self.subTest(guests=guests), patch.object(local, "staged") as stage, \
+                    self.assertRaisesRegex(ValueError, "VMPal"):
+                self.command("run", "--record", str(record), "--staged", str(journal), "--leases", *options)
+            stage.assert_not_called()
+            self.assertEqual(len(self.status), 1)
+            self.assertFalse(record.exists() or journal.exists())
 
 
 class Staging(unittest.TestCase):

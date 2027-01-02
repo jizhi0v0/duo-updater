@@ -18,6 +18,7 @@ import pathlib
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import check_localizable_specifiers as cls  # noqa: E402
@@ -189,6 +190,19 @@ class SpecifierCheck(unittest.TestCase):
         self.assertEqual(failures, [], failures[:5])
         self.assertGreater(keys, 100)
         self.assertGreater(variants, 500)
+
+    def test_default_invocation_checks_a_small_feature_table_without_weakening_the_floor(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(sys, "argv", ["check"]), patch("builtins.print"):
+            shared = pathlib.Path(tmp) / "Localizable.xcstrings"
+            feature = shared.with_name("Feature.xcstrings")
+            shared.write_text(json.dumps(catalog(padding(60))))
+            with patch.object(cls, "CATALOG", shared):
+                for value, code in [("Neu %@", 0), ("Neu %lld", 1)]:
+                    feature.write_text(json.dumps(catalog({"New %@": {"localizations": {"de": flat(value)}}})))
+                    self.assertEqual(cls.main(), code)
+                shared.write_text(json.dumps(catalog(padding(1))))
+                feature.write_text(json.dumps(catalog(padding(60))))
+                self.assertEqual(cls.main(), 1)
 
 
 if __name__ == "__main__":

@@ -41,6 +41,19 @@ for lang in $langs; do
     [ -s "$APP/Contents/Resources/$lang.lproj/Localizable.strings" ] || missing="$missing $lang"
 done
 
+# A feature table may have no explicit source-language file, or compile
+# plurals to .stringsdict. Ask the compiler which files this build needs.
+if [ "$#" -eq 1 ]; then
+    for table in "$REPO"/App/Resources/*.xcstrings; do
+        [ "$table" != "$CATALOG" ] || continue
+        outputs="$(xcrun xcstringstool compile "$table" --dry-run --output-directory "$APP/Contents/Resources")"
+        [ -n "$outputs" ] || die "no compiled resources expected for $table"
+        while IFS= read -r file; do
+            [ -s "$file" ] || missing="$missing $(basename "$(dirname "$file")")/$(basename "$file")"
+        done <<< "$outputs"
+    done
+fi
+
 if [ -n "$missing" ]; then
     # The caller exports DERIVED_DATA, so name the directory rather than printing
     # a shell expansion the reader has to resolve. It used to print
@@ -54,7 +67,7 @@ if [ -n "$missing" ]; then
     fi
     die "the string catalog did not compile into this build — missing or empty:$missing
 
-   Every string would fall back to English, in every language.
+   Affected strings can fall back to English.
    This is what an incremental build does after Localizable.xcstrings changes.
    Delete the derived-data directory and build again:
 

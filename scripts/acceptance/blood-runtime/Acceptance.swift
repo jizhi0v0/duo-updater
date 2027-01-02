@@ -237,8 +237,8 @@ enum BloodRuntimeProbe {
             }
             fatalError(message)
         }
-        func open(_ app: InstalledApp, version: String? = nil) async throws {
-            host.rootView = tag(app)
+        func open(_ app: InstalledApp, version: String? = nil, reuse: Bool = false) async throws {
+            if !reuse { host.rootView = tag(app) }
             let runtime = app.runtime!
             let label = RuntimeTag.help(runtime)
             try await wait("Previous detail stayed open or mark missing") {
@@ -262,12 +262,26 @@ enum BloodRuntimeProbe {
                 if components.isEmpty && text.contains(String(localized: "Bundled components")) {
                     return false
                 }
-                return runtime == .nsgo || !text.contains("0.8.0")
+                return version == "0.8.0" || !text.contains("0.8.0")
             }
         }
         try await open(nsh)
         try await open(native)
         try await open(go, version: "0.8.0")
+        // Dismiss the actual popover, leaving the same button and target in place.
+        let popovers = NSApp.windows.filter { $0 !== window && $0.isVisible }
+        precondition(popovers.count == 1)
+        popovers[0].cancelOperation(nil)
+        try await wait("NSGo detail did not close") { !$0.labels.joined().contains("0.8.0") }
+        let binary = go.path.appendingPathComponent("Contents/MacOS/blood")
+        var bytes = try Data(contentsOf: binary)
+        let old = bytes.range(of: Data("v0.8.0".utf8))!
+        bytes.replaceSubrange(old, with: "v0.8.1".utf8)
+        try bytes.write(to: binary, options: .atomic)
+        let updated = scanner.scan(bundlesAt: [go.path])[0]
+        precondition(updated.path == go.path && updated.runtime == go.runtime &&
+                     updated.linkedFrameworks == go.linkedFrameworks && updated.buildSDK == go.buildSDK)
+        try await open(updated, version: "0.8.1", reuse: true)
         try await open(nsh)
         // A second NSH bundle, then a rescan of the original path after replacement.
         try await open(replacement)

@@ -132,6 +132,32 @@ done
 "${launcher[@]}" -DTWO_ENGINES "$standard" "$stage/desktop/Browser Framework.dylib" -o "$stage/desktop/TwoEngines"
 "${launcher[@]}" -DCefSplit -DPRIVATE_CEF -DPREFIXED_ROOT -DUNUSED_ROOT -DPRINTABLE -o "$stage/desktop/Printable"
 
+"${launcher[@]}" -DRESOLVED_PATH -o "$stage/desktop/ResolvedOther"
+"${launcher[@]}" -DRESOLVED_PATH -DACTIVE_PLUGIN -o "$stage/desktop/ResolvedEntry"
+"${launcher[@]}" -DPOSITION_PATH -o "$stage/desktop/PositionOther"
+"${launcher[@]}" -DPOSITION_PATH -DACTIVE_PLUGIN -o "$stage/desktop/PositionEntry"
+strings=(clang++ -O2 -arch arm64 -mmacosx-version-min=15.0 -Wl,-needed_framework,AppKit -x c++ -DSTRING_PATH "$desktop")
+"${strings[@]}" -o "$stage/desktop/StringOther"
+"${strings[@]}" -DSTRING_LAYOUT -x assembler-with-cpp "$testdir/DesktopLoader.S" -o "$stage/desktop/StringLayout"
+assembly=("${compiler[@]}" -Wl,-needed_framework,AppKit "$testdir/DesktopLoader.S")
+"${assembly[@]}" -DSPILL -o "$stage/desktop/SpillOverwrite"
+"${assembly[@]}" -DSPILL -DADJACENT -o "$stage/desktop/SpillAdjacent"
+"${assembly[@]}" -o "$stage/desktop/SavedLookup"
+"${compiler[@]}" -dynamiclib -DELECTRON_ONLY \
+    -install_name "@rpath/Chromium Embedded Framework.framework/Chromium Embedded Framework" \
+    "$desktop" -o "$stage/desktop/ElectronOnly.dylib"
+
+# Scan the Intel branch targets without running Intel code.
+intelAssembly=(clang -O2 -arch x86_64 -mmacosx-version-min=15.0 -Wl,-needed_framework,AppKit "$testdir/DesktopLoader.S")
+"${intelAssembly[@]}" -o "$stage/desktop/IntelSavedLookup"
+"${intelAssembly[@]}" -DSKIP_FALLBACK -o "$stage/desktop/IntelSkipLookup"
+"${intel[@]}" -dynamiclib -DCHROME_ONLY \
+    -install_name "@rpath/Chromium Embedded Framework.framework/Chromium Embedded Framework" \
+    -o "$stage/desktop/IntelChromeOnly.dylib"
+"${intel[@]}" -dynamiclib -DELECTRON_ONLY \
+    -install_name "@rpath/Chromium Embedded Framework.framework/Chromium Embedded Framework" \
+    -o "$stage/desktop/IntelElectronOnly.dylib"
+
 # Run the freshly compiled controls before packaging them for read-only scans.
 (
     cd "$stage/desktop"
@@ -149,7 +175,25 @@ done
     cp PrivateCef.dylib "../controls/PrivateFrameworks/$cef.framework/$cef"
     cp CopiedSystem CopiedPlugin ../controls/MacOS/
     cp OtherHandle NamedHandle DebugOtherHandle DebugNamedHandle SystemOnly LocalSymbols TwoEngines Printable ChromeFallback ../controls/MacOS/
+    cp ResolvedOther ResolvedEntry PositionOther PositionEntry StringOther StringLayout ../controls/MacOS/
+    cp SpillOverwrite SpillAdjacent SavedLookup ../controls/MacOS/
     cd ../controls/MacOS
+    check_entry() {
+        local status=0
+        "./$1" >/dev/null || status=$?
+        if [[ $status != "$2" ]]; then
+            echo "$1 returned $status, expected $2" >&2
+            exit 1
+        fi
+    }
+    check_entry ResolvedOther 27
+    check_entry ResolvedEntry 38
+    check_entry PositionOther 27
+    check_entry PositionEntry 38
+    check_entry StringOther 27
+    check_entry StringLayout 27
+    check_entry SpillOverwrite 27
+    check_entry SpillAdjacent 38
     test "$(./OtherHandle)" = "executed 27"
     test "$(./NamedHandle)" = "executed 38"
     test "$(./DebugOtherHandle)" = "executed 27"
@@ -163,6 +207,9 @@ done
     test "$(./ChromeFallback)" = "executed 152"
     cp ../../desktop/ChromeOnly.dylib "../Frameworks/$cef.framework/$cef"
     test "$(./ChromeFallback)" = "executed 154"
+    check_entry SavedLookup 154
+    cp ../../desktop/ElectronOnly.dylib "../Frameworks/$cef.framework/$cef"
+    check_entry SavedLookup 38
 )
 /usr/bin/tar -czf "$stage/Fixtures/desktop.tgz" -C "$stage/desktop" .
 

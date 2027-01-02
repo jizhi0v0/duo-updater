@@ -80,7 +80,8 @@ struct MachO {
     static func loader(
         strings: [String], constants: Data = Data(), lookups: [String]? = nil,
         form: LookupForm = .page, padding: Int = 0, secondStub: UInt32 = 1,
-        opens: [String]? = nil, handle: Int = 0, customDlsym: Bool = false
+        opens: [String]? = nil, handle: Int = 0, customDlsym: Bool = false,
+        fallback: (handle: Int, nearJump: Bool, skipLookup: Bool)? = nil
     ) -> Data {
         var commands: [Command] = [.loadDylib(DesktopFixture.appKit), .loadDylib("/usr/lib/libSystem.B.dylib")]
         if customDlsym { commands.append(.loadDylib("@rpath/Plugin.dylib")) }
@@ -109,12 +110,32 @@ struct MachO {
         precondition(paths.count <= 2 && (0...1).contains(handle))
         let openSize = paths.reduce(0) { $0 + ($1 == nil ? 16 : 20) }
         let lookupSize = form == .intel ? 15 : 16
+        var branch = Data()
+        if let fallback {
+            precondition(names.count == 2 && paths.indices.contains(fallback.handle))
+            // A failed dlsym jumps over the successful call and return. The
+            // negative control jumps directly to the final RET instead.
+            let skip = fallback.skipLookup ? lookupSize : 0
+            if form == .intel {
+                branch.append(contentsOf: [0x48, 0x85, 0xc0]) // TEST RAX, RAX
+                if fallback.nearJump {
+                    branch.append(contentsOf: [0x0f, 0x84])
+                    branch.le(UInt32(3 + skip))
+                } else {
+                    branch.append(contentsOf: [0x74, UInt8(3 + skip)])
+                }
+                branch.append(contentsOf: [0xff, 0xd0, 0xc3]) // CALL RAX; RET
+            } else {
+                // MOV X22, X0; CBZ X22, fallback; BLR X22; RET
+                branch.le(0xaa00_03f6, 0xb400_0016 | (UInt32(3 + skip / 4) << 5), 0xd63f_02c0, 0xd65f_03c0)
+            }
+        }
         // Padding places the first name load at the requested offset.
         let nops = max(0, padding - openSize - (form == .intel ? 3 : 4))
         // LC_SEGMENT_64 with four sections, LC_SYMTAB and LC_DYSYMTAB.
         let segmentSize: UInt32 = 72 + 4 * 80
         let text = UInt32(libraries.count) + segmentSize + 24 + 80
-        let stubs = text + UInt32(nops + openSize + names.count * lookupSize + 4)
+        let stubs = text + UInt32(nops + openSize + names.count * lookupSize + branch.count + 4)
         let pool = stubs + 24
         let arrays = pool + UInt32(cstrings.count)
         let symbolOffset = (arrays + UInt32(constants.count) + 7) & ~7
@@ -190,11 +211,13 @@ struct MachO {
                 file.le(0xaa00_03f3 + UInt32(index)) // MOV X19/X20, X0
             }
         }
-        for name in names {
+        for (index, name) in names.enumerated() {
+            if index == 1 { file.append(branch) }
+            let selected = index == 1 ? (fallback?.handle ?? handle) : handle
             if form == .intel {
-                file.append(contentsOf: handle == 0 ? [0x48, 0x89, 0xdf] : [0x4c, 0x89, 0xe7]) // RBX/R12 to RDI
+                file.append(contentsOf: selected == 0 ? [0x48, 0x89, 0xdf] : [0x4c, 0x89, 0xe7]) // RBX/R12 to RDI
             } else {
-                file.le(handle == 0 ? 0xaa13_03e0 : 0xaa14_03e0) // MOV X0, X19/X20
+                file.le(selected == 0 ? 0xaa13_03e0 : 0xaa14_03e0) // MOV X0, X19/X20
             }
             literal(pool + offsets[name]!, argument: 1)
             call(stubs + 12)

@@ -47,14 +47,14 @@ extension AppRuntimeDetector {
                     || FileManager.default.fileExists(atPath: privateRoot.path),
                   ownsEntry, let entry = images.image(at: executable), let header = entry.commands else { return nil }
 
-            var loader: [Int: MachOImports.LoadCommands.LoaderCall] = [:]
-            let imports = header.imports(from: entry.file, matching: [
-                "_ElectronMain", "_ChromeMain", "_cef_initialize", "_dlopen", "_dlsym", "_realpath", "_realpath$DARWIN_EXTSN",
-            ]) { name, index in
-                if name == "_dlsym" { loader[index] = .symbol }
-                if name == "_realpath" || name == "_realpath$DARWIN_EXTSN" { loader[index] = .realpath }
-                if name == "_dlopen" { loader[index] = .open }
-            }
+            let functions: [String: MachOImports.LoadCommands.LoaderCall] = [
+                "_dlopen": .open, "_dlsym": .symbol, "_realpath": .realpath, "_realpath$DARWIN_EXTSN": .realpath,
+                "_snprintf": .format, "_dirname": .directory, "__NSGetExecutablePath": .executablePath,
+            ]
+            var stubs: [Int: String] = [:]
+            let imports = header.imports(from: entry.file, matching:
+                Set(functions.keys).union(["_ElectronMain", "_ChromeMain", "_cef_initialize"])
+            ) { name, index in stubs[index] = name }
             var entries: [URL: Set<String>] = [:]
             for symbol in ["_ElectronMain", "_ChromeMain", "_cef_initialize"] {
                 for path in imports[symbol] ?? [] where libraries.contains(path) {
@@ -67,11 +67,10 @@ extension AppRuntimeDetector {
             let linked = Set(entries.keys)
             // A private library may provide same-named compatibility functions.
             let system: Set<String> = ["/usr/lib/libSystem.B.dylib", "/usr/lib/libSystem.dylib", "/usr/lib/system/libdyld.dylib"]
-            if ["_realpath", "_realpath$DARWIN_EXTSN"].contains(where: { imports[$0]?.isSubset(of: system) == false }) {
-                loader = loader.filter { $0.value != .realpath }
+            let loader = stubs.compactMapValues { name in
+                imports[name]?.isSubset(of: system) == true ? functions[name] : nil
             }
-            if imports["_dlopen"]?.isSubset(of: system) == true,
-               imports["_dlsym"]?.isSubset(of: system) == true,
+            if loader.values.contains(.open), loader.values.contains(.symbol),
                let section = header.section("__TEXT", "__cstring"), section.range.offset > 0,
                section.range.size <= cstringLimit,
                let strings = CLIRuntimeDetector.readBytes(from: entry.file, section.range.offset, Int(section.range.size)) {
@@ -249,13 +248,16 @@ extension AppRuntimeDetector {
                             if electron { targets.append((target, "ElectronMain")) }
                             if chrome { targets.append((target, "ChromeMain")) }
                         }
+                        if staticArrays {
+                            guard isCEF, starts(""), splitRoots.count == 1, let root = splitRoots.first,
+                                  rootArray(root) else { continue }
+                            for api in cefAPI { targets.append((contents.appendingPathComponent(root + "/" + relative), api)) }
+                            continue
+                        }
                         if starts("@rpath/"), let target = linkedImage("@rpath/" + relative, runPaths: runPaths) {
                             record(target)
                         } else if starts("") {
-                            if isCEF {
-                                guard splitRoots.count == 1, let root = splitRoots.first, rootArray(root) else { continue }
-                                record(contents.appendingPathComponent(root + "/" + relative))
-                            } else if electron && !staticArrays {
+                            if electron {
                                 targets.append((contents.appendingPathComponent("Frameworks/" + relative), "ElectronMain"))
                             }
                         } else {
@@ -269,19 +271,11 @@ extension AppRuntimeDetector {
                         }
                     }
                 }
-                // A literal always wins for this particular handle, including
-                // an unrelated or system library. Only the observed computed
-                // forms can fall back to a unique framework in the launcher.
+                // A computed argument needs the same provenance as a literal.
+                // Only the separate CEF directory and image use split arrays.
                 switch binding.path {
                 case .literal(let path):
                     collect(Data((path + "\0").utf8), staticArrays: false)
-                case .cppString:
-                    collect(strings, staticArrays: false)
-                    if let constants { collect(constants, staticArrays: true) }
-                case .resolved:
-                    // The executable's immutable path array is distinct from
-                    // diagnostic strings passed to logging functions.
-                    if let constants { collect(constants, staticArrays: true) }
                 case .forwarded:
                     guard cef, let constants else { return [] }
                     collect(constants, staticArrays: true)

@@ -3,7 +3,7 @@ import SwiftUI
 import CryptoKit
 import DuoUpdaterCore
 
-/// The packaged images come from DesktopFixture.c. Scan them with the same
+/// The packaged images come from DesktopFixture.c and DesktopLoader.S. Scan them with the same
 /// AppScanner, version reader, filter and detail view as an installed copy.
 @MainActor
 enum DesktopProbe {
@@ -162,20 +162,20 @@ enum DesktopProbe {
         defaults.register(defaults: [UpdateSettings.testFlightDetectionKey: "off"])
         let model = AppListModel(prefs: Preferences(defaults: defaults))
         let feed = Data(("provider: generic\nurl: " + outerFeed).utf8)
-        func checkLoader(_ app: URL, _ launcher: String, electron: Bool = false) throws {
+        func checkLoader(_ app: URL, _ launcher: String, expected: AppRuntime = .native) throws {
             try entry(app, launcher)
-            let expected: AppRuntime = electron ? .electron : .native
             let installed = scan(app)
             precondition(installed.runtime == expected && installed.linkedFrameworks.contains(.appKit), launcher)
             precondition(installed.electronUpdate?.url == outerFeed && installed.myGoUpdate == nil, launcher)
-            precondition(AppFacet.runtime(installed.runtime).title == (electron ? "Electron" : String(localized: "Native")), launcher)
+            let title = expected == .electron ? "Electron" : expected == .chromium ? "Chromium" : String(localized: "Native")
+            precondition(AppFacet.runtime(installed.runtime).title == title, launcher)
             let row = UpdateResult(app: installed, remote: nil, status: .upToDate)
             for runtime in [AppRuntime.native, .electron, .chromium] {
                 let ids = model.matchingApps([row], using: [.runtime(runtime)]).map(\.id)
                 precondition(ids == (runtime == expected ? [app.path] : []), launcher)
             }
-            precondition(version(.electron, app) == (electron ? "41.4.1" : nil), launcher)
-            precondition(version(.chromium, app) == nil, launcher)
+            precondition(version(.electron, app) == (expected == .electron ? "41.4.1" : nil), launcher)
+            precondition(version(.chromium, app) == (expected == .chromium ? "154.0.8500.21" : nil), launcher)
         }
 
         let noisyChrome = home.appendingPathComponent("NoisyChrome.app")
@@ -248,19 +248,32 @@ enum DesktopProbe {
         try put(notes, "Frameworks/libUnrelated.dylib", Data(contentsOf: images.appendingPathComponent("ShowNotes.dylib")))
         try put(notes, "Resources/app-update.yml", feed)
         try checkLoader(notes, "OtherHandle")
-        try checkLoader(notes, "NamedHandle", electron: true)
+        try checkLoader(notes, "NamedHandle", expected: .electron)
         try checkLoader(notes, "OtherHandle")
         try checkLoader(notes, "DebugOtherHandle")
-        try checkLoader(notes, "DebugNamedHandle", electron: true)
+        try checkLoader(notes, "DebugNamedHandle", expected: .electron)
         print("CASE desktop-lookup-handle")
+
+        // Keep the printed framework path, definitions, JS and feed fixed.
+        try checkLoader(notes, "ResolvedOther")
+        try checkLoader(notes, "ResolvedEntry", expected: .electron)
+        try checkLoader(notes, "PositionOther")
+        try checkLoader(notes, "PositionEntry", expected: .electron)
+        try checkLoader(notes, "StringOther")
+        try checkLoader(notes, "StringLayout")
+        print("CASE desktop-computed-target")
+        try checkLoader(notes, "SpillOverwrite")
+        try checkLoader(notes, "SpillAdjacent", expected: .electron)
+        print("CASE desktop-spill-alias")
+
         try checkLoader(notes, "SystemOnly")
-        try checkLoader(notes, "NotesElectron", electron: true)
+        try checkLoader(notes, "NotesElectron", expected: .electron)
         try checkLoader(notes, "CopiedSystem")
-        try checkLoader(notes, "CopiedPlugin", electron: true)
+        try checkLoader(notes, "CopiedPlugin", expected: .electron)
         print("CASE desktop-system-only")
         try put(notes, "Frameworks/libCommands.dylib", Data(contentsOf: images.appendingPathComponent("libCommands.dylib")))
         try checkLoader(notes, "LocalSymbols")
-        try checkLoader(notes, "NotesElectron", electron: true)
+        try checkLoader(notes, "NotesElectron", expected: .electron)
         try fm.removeItem(at: notes.appendingPathComponent("Contents/Frameworks/libCommands.dylib"))
         try fm.removeItem(at: notes.appendingPathComponent("Contents/Resources/app-update.yml"))
         try put(notes, "Frameworks/libUnrelated.dylib", Data(contentsOf: images.appendingPathComponent("libUnrelated.dylib")))
@@ -292,7 +305,7 @@ enum DesktopProbe {
         try put(notes, "Frameworks/libUnrelated.dylib", Data(contentsOf: images.appendingPathComponent("IntelShowNotes.dylib")))
         try put(notes, "Resources/app-update.yml", feed)
         try checkLoader(notes, "IntelOtherHandle")
-        try checkLoader(notes, "IntelNamedHandle", electron: true)
+        try checkLoader(notes, "IntelNamedHandle", expected: .electron)
         print("CASE desktop-intel-lookup")
 
         let split = home.appendingPathComponent("Split.app")
@@ -333,6 +346,21 @@ enum DesktopProbe {
         engine(split, .chromium, "154.0.8500.21")
         precondition(version(.electron, split) == nil)
         print("CASE desktop-cef-chrome-fallback")
+
+        // The same saved-result branch either finds ElectronMain or falls
+        // back to ChromeMain. Both payloads stay present throughout.
+        try put(split, "Resources/app-update.yml", feed)
+        try put(split, "Resources/app/package.json", Data(#"{"main":"index.js"}"#.utf8))
+        try put(split, "Resources/app/index.js", Data("require('electron')".utf8))
+        try checkLoader(split, "SavedLookup", expected: .chromium)
+        try put(split, primaryCEF, Data(contentsOf: images.appendingPathComponent("ElectronOnly.dylib")))
+        try checkLoader(split, "SavedLookup", expected: .electron)
+        try put(split, primaryCEF, Data(contentsOf: images.appendingPathComponent("IntelElectronOnly.dylib")))
+        try checkLoader(split, "IntelSavedLookup", expected: .electron)
+        try put(split, primaryCEF, Data(contentsOf: images.appendingPathComponent("IntelChromeOnly.dylib")))
+        try checkLoader(split, "IntelSavedLookup", expected: .chromium)
+        try checkLoader(split, "IntelSkipLookup")
+        print("CASE desktop-saved-lookup")
 
         let browser = home.appendingPathComponent("Browser.app")
         try install(browser, "ChromeMain", engine: "Browser Framework")

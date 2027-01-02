@@ -27,6 +27,73 @@ int ElectronMain(void) { return 38; }
 #endif
 #endif
 int ShowNotes(void) { return 27; }
+#elif defined(ELECTRON_ONLY)
+__attribute__((used)) static const char ua[] = "ua Electron/41.4.1";
+int ElectronMain(void) { return 38; }
+#elif defined(RESOLVED_PATH) || defined(STRING_PATH) || defined(POSITION_PATH)
+#include <stdlib.h>
+#ifdef STRING_PATH
+#include <string>
+#ifdef STRING_LAYOUT
+static_assert(sizeof(std::string) == 24, "arm64 libc++ string layout");
+extern "C" int loadString(const std::string *);
+#endif
+#endif
+#define FRAMEWORK "../Frameworks/Renamed.framework/Renamed"
+#ifdef ACTIVE_PLUGIN
+#define TARGET FRAMEWORK
+#else
+#define TARGET "../Frameworks/libUnrelated.dylib"
+#endif
+// Keep a valid, independent framework path in __const in both launchers.
+static const char display[] __attribute__((used,section("__TEXT,__const"))) = FRAMEWORK;
+#ifdef POSITION_PATH
+#include <libgen.h>
+#include <mach-o/dyld.h>
+#include <string.h>
+static const char component[] __attribute__((used,section("__TEXT,__const"))) = TARGET;
+__attribute__((noinline,noreturn)) static void failure(const char *step) {
+    fprintf(stderr, "Failure executing %s\n", step);
+    exit(2);
+}
+#endif
+int main(int argc, char **argv) {
+    puts(display);
+#ifdef STRING_PATH
+    std::string target(argc > 1 ? argv[1] : TARGET);
+#ifdef STRING_LAYOUT
+    return loadString(&target);
+#else
+    void *lib = dlopen(target.c_str(), RTLD_LAZY);
+#endif
+#else
+#ifdef POSITION_PATH
+    uint32_t size = 0;
+    _NSGetExecutablePath(NULL, &size);
+    char *executable = malloc(size);
+    if (_NSGetExecutablePath(executable, &size)) failure("get");
+    char *parent = dirname(executable);
+    if (!parent) failure("dir");
+    size_t length = strlen(parent) + sizeof(component) + 1;
+    char *buffer = malloc(length);
+    snprintf(buffer, length, "%s/%s", parent, component);
+    char *target = realpath(buffer, NULL);
+    if (!target) failure("resolve");
+#else
+    char *target = realpath(TARGET, NULL);
+#endif
+    void *lib = dlopen(target, RTLD_LAZY);
+    free(target);
+#endif
+#ifndef STRING_LAYOUT
+    if (!lib) return 4;
+    typedef int (*Entry)(void);
+    Entry entry = (Entry)dlsym(lib, "ElectronMain");
+    if (entry) return entry();
+    Entry notes = (Entry)dlsym(lib, "ShowNotes");
+    return notes ? notes() : 6;
+#endif
+}
 #elif defined(COMMANDS)
 // The same spelling as the system lookup, imported from a different library.
 void *dlsym(void *handle, const char *command) { return NULL; }

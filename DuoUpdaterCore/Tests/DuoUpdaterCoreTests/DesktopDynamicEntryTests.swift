@@ -41,6 +41,29 @@ private func dynamicBundle() throws -> URL {
     #expect(runtime() == nil)
 }
 
+@Test func dynamicFallbackRequiresAReachableLookupOnTheEngineHandle() throws {
+    let app = try dynamicBundle()
+    defer { try? FileManager.default.removeItem(at: app) }
+    try DesktopFixture.chromium(in: app, stem: "Browser Framework")
+    let engine = "Frameworks/Browser Framework.framework/Browser Framework"
+    let other = "Frameworks/Other.dylib"
+    let forms: [(MachO.LookupForm, Bool)] = [(.intel, false), (.intel, true), (.page, false)]
+    for (form, nearJump) in forms {
+        let cpu: UInt32 = form == .intel ? 0x0100_0007 : 0x0100_000c
+        try DesktopFixture.write(MachO.image([], cpuType: cpu, exporting: ["_ChromeMain"]), in: app, at: engine)
+        try DesktopFixture.write(MachO.image([], cpuType: cpu, exporting: ["_ShowNotes"]), in: app, at: other)
+        func runtime(handle: Int, skipLookup: Bool = false) throws -> AppRuntime? {
+            let loader = MachO.loader(strings: ["ElectronMain", "ChromeMain", "../" + engine, "../" + other],
+                                      form: form, fallback: (handle, nearJump, skipLookup))
+            try DesktopFixture.write(loader, in: app, at: "MacOS/Stub")
+            return AppRuntimeDetector.DesktopBundle.installed(at: app)?.engine()?.runtime
+        }
+        #expect(try runtime(handle: 0) == .chromium)
+        #expect(try runtime(handle: 1) == nil)
+        #expect(try runtime(handle: 0, skipLookup: true) == nil)
+    }
+}
+
 @Test func dynamicEntryMustBeLookedUpEvenWhenThePluginExportsIt() throws {
     let app = try dynamicBundle()
     defer { try? FileManager.default.removeItem(at: app) }

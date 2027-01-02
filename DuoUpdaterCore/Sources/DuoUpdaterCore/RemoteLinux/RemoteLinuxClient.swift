@@ -822,12 +822,17 @@ private struct SSHSession: Sendable {
                                      stdoutLimit: stdoutLimit, onOutput: onOutput)
     }
 
+    // Scoped to the current task and its children. The signed acceptance
+    // fixture supplies only the child process boundary, including mux output.
+    @TaskLocal static var process: (@Sendable ([String], String, (@Sendable (Data) -> Void)?) async throws -> ChildProcess.Outcome)?
+
     static func launch(
         _ args: [String], stage: String, timeout: Int, input: FileHandle? = nil,
         output: ChildProcess.OutputPolicy = .capture, stdoutLimit: Int = 65_536,
         onOutput: (@Sendable (Data) -> Void)? = nil,
         onCancel: ChildProcess.Cancellation = .terminateChild
     ) async throws -> ChildProcess.Outcome {
+        if let process { return try await process(args, stage, onOutput) }
         var environment = ProcessInfo.processInfo.environment
         environment["LC_ALL"] = "C"
         do {

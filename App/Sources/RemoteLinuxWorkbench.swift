@@ -169,6 +169,8 @@ final class RemoteLinuxWorkbenchModel {
         var phase: Phase
         let id: Int
         let manual: Bool
+        let listOnly: Bool
+        var checkDue = false
         let task: Task<Void, Never>
     }
 
@@ -209,12 +211,17 @@ final class RemoteLinuxWorkbenchModel {
 
     private let makeClient: (RemoteLinuxClient.Destination) -> any RemotePackageQuerying
     private let now: () -> Date
+    private let allowsAutomaticReads: @MainActor () -> Bool
 
     init(now: @escaping () -> Date = { Date() },
+         allowsAutomaticReads: @escaping @MainActor () -> Bool = {
+             Preferences.shared.checkFrequency.interval != nil && NetworkMonitor.shared.path.allowsDiscretionaryTraffic
+         },
          makeClient: @escaping (RemoteLinuxClient.Destination) -> any RemotePackageQuerying = {
              RemoteLinuxClient(destination: $0)
          }) {
         self.now = now
+        self.allowsAutomaticReads = allowsAutomaticReads
         self.makeClient = makeClient
         if let data = defaults.data(forKey: devicesKey),
            let saved = try? JSONDecoder().decode([Device].self, from: data) {
@@ -381,7 +388,7 @@ final class RemoteLinuxWorkbenchModel {
     }
 
     func refreshVisibleInventory() {
-        guard Preferences.shared.checkFrequency.interval != nil else { return }
+        guard allowsAutomaticReads() else { return }
         for device in scopedDevices where device.checksInBackground && mayReadInventory(device) {
             refresh(device, operations: [.list], manual: false)
         }
@@ -415,7 +422,8 @@ final class RemoteLinuxWorkbenchModel {
                 defaults.removeObject(forKey: device.inventoryAttemptKey)
             }
         } catch {
-            cache.remove()
+            // A failed atomic replacement leaves the previous verified list usable.
+            return
         }
     }
 
@@ -425,7 +433,11 @@ final class RemoteLinuxWorkbenchModel {
 
     func backgroundCheck() {
         for device in devices where device.checksInBackground {
-            refresh(device, operations: [.check], manual: false)
+            if tasks[device.id]?.listOnly == true {
+                tasks[device.id]?.checkDue = true
+            } else {
+                refresh(device, operations: [.check], manual: false)
+            }
         }
     }
 
@@ -461,7 +473,13 @@ final class RemoteLinuxWorkbenchModel {
                 if tasks[device.id]?.id == id {
                     if !Task.isCancelled { saveInventory(device, round: id) }
                     results[device.id]?.finish()
-                    tasks.removeValue(forKey: device.id)
+                    let finished = tasks.removeValue(forKey: device.id)
+                    // A foreground list never satisfies a scheduled check. Keep
+                    // at most one due tick, even if multiple ticks overlapped.
+                    if finished?.checkDue == true, !Task.isCancelled, allowsAutomaticReads(),
+                       let current = devices.first(where: { $0.id == device.id && $0.checksInBackground }) {
+                        refresh(current, operations: [.check], manual: false)
+                    }
                 }
             }
             // A manual refresh needs both reads even when a background check
@@ -500,7 +518,7 @@ final class RemoteLinuxWorkbenchModel {
                 results[device.id]?.finish(error: Self.message(for: error))
             }
         }
-        tasks[device.id] = Query(phase: approval == nil ? .verifying : .installing, id: id, manual: manual, task: task)
+        tasks[device.id] = Query(phase: approval == nil ? .verifying : .installing, id: id, manual: manual, listOnly: operations == [.list], task: task)
     }
 
     nonisolated private static func message(for error: any Error) -> String {

@@ -28,6 +28,7 @@ private actor CountTransport: RemotePackageQuerying {
 
 @MainActor @Observable
 private final class SidebarFixture {
+    var allowed = true
     var visible = true
     var appeared = false
     var date = Date(timeIntervalSince1970: 1_700_000_000)
@@ -52,11 +53,38 @@ private struct CountSidebar: View {
 }
 
 private extension RemoteLinuxWorkbenchModel {
+    static func exerciseManagedSession() async throws {
+        let device = Device(host: "session.invalid", identityPath: nil)
+        let model = RemoteLinuxWorkbenchModel(allowsAutomaticReads: { true })
+        model.devices = [device]
+        let session = try InventorySessionFixture(manifest: model.manifest.get())
+        let cache = LinuxInventoryCache(deviceID: device.id)
+        try cache.save([.seedInventory()], for: device.destination(), security: LinuxPackageSnapshot.countSecurity())
+        try await session.withSession {
+            model.backgroundCheck()
+            await model.finishReads()
+        }
+        guard await session.verifiedSequence(),
+              Set(model.visiblePackages.map(\.row.name)) == ["cached-apt", "fresh-tool"],
+              model.results[device.id]?.sources["apt"]?.snapshots[.check] != nil,
+              model.results[device.id]?.sources["extra"]?.errors[.list] != nil,
+              model.defaults.bool(forKey: device.inventoryAttemptKey) else {
+            throw CountFailure("Managed inventory lost session reuse, serial reads or partial results")
+        }
+        let sources = model.results[device.id]!.sources.values.map(\.source)
+        let saved = cache.load(for: try device.destination(), security: try LinuxPackageSnapshot.countSecurity(),
+                               sources: sources)
+        guard Set(saved.flatMap(\.packages).map(\.name)) == ["cached-apt", "fresh-tool"] else {
+            throw CountFailure("Successful inventory did not survive partial failure on disk")
+        }
+        model.remove(device)
+    }
+
     static func exerciseSidebar() async throws {
         let fixture = SidebarFixture()
         let transport = CountTransport()
         await transport.setFailure(false)
-        let model = RemoteLinuxWorkbenchModel(now: { fixture.date }, makeClient: { _ in transport })
+        let model = RemoteLinuxWorkbenchModel(now: { fixture.date }, allowsAutomaticReads: { fixture.allowed }, makeClient: { _ in transport })
         let device = Device(host: "sidebar.invalid", identityPath: nil)
         model.devices = [device]
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 420),
@@ -91,14 +119,12 @@ private extension RemoteLinuxWorkbenchModel {
         fixture.date.addTimeInterval(60)
         focus(window)
         guard model.queryRound == 2 else { throw CountFailure("Hidden Remote tab triggered SSH") }
-        let previous = Preferences.shared.checkFrequency
-        Preferences.shared.checkFrequency = .manual
-        defer { Preferences.shared.checkFrequency = previous }
+        fixture.allowed = false
         fixture.visible = true
         try await settle()
         focus(window)
         guard model.queryRound == 2 else { throw CountFailure("Manual-only preference triggered SSH") }
-        Preferences.shared.checkFrequency = previous
+        fixture.allowed = true
         focus(window)
         await model.finishReads()
         guard await transport.take() == [["list"]] else { throw CountFailure("Reopened Remote missed focus") }
@@ -107,8 +133,10 @@ private extension RemoteLinuxWorkbenchModel {
 
 
     func finishReads() async {
-        let reads = tasks.values.map(\.task)
-        for task in reads { await task.value }
+        for _ in 0..<2 {
+            let reads = tasks.values.map(\.task)
+            for task in reads { await task.value }
+        }
     }
 
     static func exerciseSchedule() async throws {
@@ -117,7 +145,7 @@ private extension RemoteLinuxWorkbenchModel {
         let device = Device(host: "fixture.invalid", identityPath: nil)
         let disabled = Device(host: "disabled.invalid", identityPath: nil, backgroundEnabled: false)
         func start() -> RemoteLinuxWorkbenchModel {
-            let model = RemoteLinuxWorkbenchModel(now: { date }, makeClient: { _ in transport })
+            let model = RemoteLinuxWorkbenchModel(now: { date }, allowsAutomaticReads: { true }, makeClient: { _ in transport })
             model.devices = [device, disabled]
             return model
         }
@@ -161,6 +189,18 @@ private extension RemoteLinuxWorkbenchModel {
         guard await transport.take() == [["check"]], restored.visiblePackages.count == 2 else {
             throw CountFailure("Cached list triggered a query")
         }
+        let concurrent = start()
+        let reverse = Device(host: "concurrent.invalid", identityPath: nil)
+        concurrent.devices = [reverse]
+        concurrent.refreshVisibleInventory()
+        concurrent.backgroundCheck()
+        concurrent.backgroundCheck()
+        await concurrent.finishReads()
+        guard await transport.take() == [["list"], ["check"]], concurrent.tasks.isEmpty,
+              concurrent.results[reverse.id]?.sources["apt"]?.snapshots[.check] != nil else {
+            throw CountFailure("Foreground inventory displaced or duplicated the due check")
+        }
+        concurrent.remove(reverse)
         let second = Device(host: "second.invalid", identityPath: nil)
         restored.devices.append(second)
         restored.hostFilter = device.id
@@ -324,21 +364,25 @@ private enum CountAcceptance {
                              "-AppleLocale", locale, "-ApplePersistenceIgnoreState", "YES"]
             let environment = ["HOME=" + directory, "CFFIXED_USER_HOME=" + directory,
                                "DUO_STATE_DIR=" + directory + "/State"]
-            var argv = arguments.map { strdup($0) } + [nil]
-            var envp = environment.map { strdup($0) } + [nil]
-            defer { (argv + envp).forEach { free($0) } }
-            guard !argv.dropLast().contains(nil), !envp.dropLast().contains(nil) else {
-                throw CountFailure("Could not prepare language probe")
+            // Seed and recover share only the isolated on-disk state.
+            for phase in ["seed", "recover", "normal"] {
+                var argv = (arguments + [phase]).map { strdup($0) } + [nil]
+                var envp = environment.map { strdup($0) } + [nil]
+                defer { (argv + envp).forEach { free($0) } }
+                guard !argv.dropLast().contains(nil), !envp.dropLast().contains(nil) else {
+                    throw CountFailure("Could not prepare language probe")
+                }
+                var pid: pid_t = 0
+                guard posix_spawn(&pid, executable, nil, nil, &argv, &envp) == 0 else {
+                    throw CountFailure("Could not launch language probe")
+                }
+                var status: Int32 = 0
+                while waitpid(pid, &status, 0) == -1 {
+                    if errno != EINTR { throw CountFailure("Could not wait for language probe") }
+                }
+                if status != 0 { return false }
             }
-            var pid: pid_t = 0
-            guard posix_spawn(&pid, executable, nil, nil, &argv, &envp) == 0 else {
-                throw CountFailure("Could not launch language probe")
-            }
-            var status: Int32 = 0
-            while waitpid(pid, &status, 0) == -1 {
-                if errno != EINTR { throw CountFailure("Could not wait for language probe") }
-            }
-            return status == 0
+            return true
         }
         try files.removeItem(atPath: directory)
         guard !files.fileExists(atPath: directory) else { throw CountFailure("Fixture cleanup failed") }
@@ -351,14 +395,18 @@ private enum CountAcceptance {
               ProcessInfo.processInfo.environment["HOME"] == home(language),
               ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"] == home(language),
               DuoStateDirectory.base.path == home(language) + "/State",
-              Bundle.main.preferredLocalizations.first == language,
+              Bundle.main.preferredLocalizations.first == language else {
+            throw CountFailure("Expected isolated language probe")
+        }
+        if try runRestartPhase() { return }
+        guard CommandLine.arguments.last == "normal",
               UserDefaults.standard.object(forKey: "remoteLinuxDevices") == nil else {
             throw CountFailure("Expected an isolated \(language) process with no configured hosts")
         }
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         app.finishLaunching()
-        let model = RemoteLinuxWorkbenchModel()
+        let model = RemoteLinuxWorkbenchModel.inventoryFixture()
         let device = RemoteLinuxWorkbenchModel.Device(
             host: "example.invalid", identityPath: nil, backgroundEnabled: false)
         let root = VStack(alignment: .leading, spacing: 12) {
@@ -488,12 +536,14 @@ private enum CountAcceptance {
         var schedule: Result<Void, any Error>?
         Task { @MainActor in
             do {
+                try await RemoteLinuxWorkbenchModel.exerciseManagedSession()
+                try await RemoteLinuxClient.exerciseRefusals()
                 try await RemoteLinuxWorkbenchModel.exerciseSchedule()
                 try await RemoteLinuxWorkbenchModel.exerciseSidebar()
                 schedule = .success(())
             } catch { schedule = .failure(error) }
         }
-        let deadline = Date().addingTimeInterval(8)
+        let deadline = Date().addingTimeInterval(20)
         while schedule == nil && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.04)) }
         guard let schedule else { throw CountFailure("Schedule did not finish") }
         try schedule.get()
@@ -502,6 +552,18 @@ private enum CountAcceptance {
         let cached = (english ? "Cached inventory · " : "已缓存列表 · ") + saved.formatted()
         let restored = try visibleText(in: window, containing: Label(.summary, cached))
         guard restored.matches(Label(.summary, noUpdates)) else { throw CountFailure("Missing fresh check") }
+        try model.exerciseInventory(device, saved: saved) { date in
+            let prefix = english ? "Cached inventory · " : "已缓存列表 · "
+            if let date {
+                _ = try visibleText(in: window, containing: Label(.summary, prefix + date.formatted()))
+            } else {
+                let count = english ? "1 installed package · " : "1 个已安装软件包 · "
+                let latest = count + saved.addingTimeInterval(86400).formatted()
+                let live = try visibleText(in: window, containing: Label(.host, latest))
+                guard live.matches(Label(.summary, noUpdates)),
+                      !live.text.contains(where: { $0.hasPrefix(prefix) }) else { throw CountFailure("Stale cached label") }
+            }
+        }
         try model.changePeer(device)
         let prompt = english ? "Refresh to load installed packages" : "刷新以加载已安装的软件包"
         _ = try visibleText(in: window, containing: Label(.summary, prompt), excluding: cached)
